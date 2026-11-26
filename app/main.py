@@ -838,6 +838,21 @@ def run_processing_pipeline(task_id: str, req: ProcessRequest):
             tasks_state[task_id]["needs_whisper_per_clip"] = False
             record_stage("transcribe_per_clip", f"clips={len(selected)}")
 
+            # Use per-clip Whisper words for burned captions if available,
+            # otherwise fall back to the top-level transcript_words
+            if task_id in tasks_state and tasks_state[task_id].get("per_clip_transcript_words"):
+                # Use the first clip's Whisper words as the default for the render loop
+                first_clip_id = selected[0].get("clip_id", "unknown") if selected else None
+                if first_clip_id and first_clip_id in tasks_state[task_id]["per_clip_transcript_words"]:
+                    words = tasks_state[task_id]["per_clip_transcript_words"][first_clip_id]
+                    # Also update trans_res so it flows correctly
+                    if 'trans_res' in locals() and trans_res:
+                        trans_res["words"] = words
+                else:
+                    words = tasks_state[task_id].get("transcript_words", [])
+            else:
+                words = tasks_state[task_id].get("transcript_words", [])
+
         # ── Step 5: Download the video ONCE (low quality), cut locally ──
         selected = clips_candidates[: req.max_clips]
         video_for_render = source_video  # local file, if provided
