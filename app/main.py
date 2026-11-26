@@ -669,26 +669,22 @@ def run_processing_pipeline(task_id: str, req: ProcessRequest):
 
         if captions_result.get("success") and captions_result.get("words"):
             set_status(f"Captions loaded ({len(captions_result['words'])} words)", 20, "captions")
-            # We have real word-timed captions — skip Whisper, use these directly
+            # We have YouTube captions — use as fast fallback for clip selection,
+            # but always run Whisper per-clip for burned captions (frame-accurate).
+            # Cache per clip to avoid re-transcribing.
             words = captions_result.get("words", [])
             for w in words:
                 if isinstance(w.get("start"), (float,)):
                     w["start"] = float(w["start"])
                 if isinstance(w.get("end"), (float,)):
                     w["end"] = float(w["end"])
-            trans_res = {
-                "success": True,
-                "language": captions_result.get("language", "en"),
-                "duration": captions_result.get("duration", 0),
-                "text": captions_result.get("text", ""),
-                "segments": captions_result.get("segments", []),
-                "words": words,
-                "source": "youtube_captions",
-                "is_mock": False,
-            }
+            # Mark as low-precision; real word timestamps come from Whisper per-clip
             tasks_state[task_id]["transcript_words"] = words
-            record_stage("captions", f"words={len(words)},source=youtube_captions")
-        else:
+            tasks_state[task_id]["transcript_source"] = "youtube_captions_low_precision"
+            tasks_state[task_id]["needs_whisper_per_clip"] = True
+            record_stage("captions", f"words={len(words)},source=youtube_captions_low_prec")
+        # No captions available — download audio for Whisper transcription
+            set_status("Downloading low-bitrate audio for analysis...", 15, "downloading")
             # No captions available — download audio for Whisper transcription
             set_status("Downloading low-bitrate audio for analysis...", 15, "downloading")
             # Step 1: If YouTube captions (json3) are available, use them instead of failing
@@ -792,6 +788,55 @@ def run_processing_pipeline(task_id: str, req: ProcessRequest):
             return
 
         record_stage("select", f"candidates={len(clips_candidates)}")
+
+        # ── Step 5a: Per-clip Whisper transcription with onset snapping ──
+        # If YouTube captions were used as low-precision fallback, run Whisper
+        # per-clip on the selected clips for frame-accurate burned captions.
+        # Cache results per clip to avoid re-transcribing.
+        selected = clips_candidates[: req.max_clips]
+        if task_id in tasks_state and tasks_state[task_id].get("needs_whisper_per_clip"):
+            transcript_words_cache = {}
+            for clip in selected:
+                clip_start = clip.get("start", 0)
+                clip_end = clip.get("end", 0)
+                # Add padding (0.5s before, 1s after) for onset snapping
+                padded_start = max(0, clip_start - 0.5)
+                padded_end = clip_end + 1.0
+                # Extract audio for this clip
+                audio_path = str(
+                    DOWNLOADS_DIR / f"clip_audio_{task_id}_{clip.get('clip_id', 'unknown')}.wav"
+                )
+                import subprocess
+                cmd = [
+                    "ffmpeg", "-y", "-nostdin",
+                    "-ss", str(padded_start),
+                    "-i", tasks_state[task_id].get("source_video", ""),
+                    "-vn", "-acodec", "pcm_s16le", "-ar", "16000", "-ac", "1",
+                    "-t", str(padded_end - padded_start),
+                    "-loglevel", "error", audio_path
+                ]
+                subprocess.run(cmd, capture_output=True, timeout=120)
+                if Path(audio_path).exists():
+                    from app.core.transcriber import transcribe_audio
+                    try:
+                        wh_res = transcribe_audio(audio_path, model_size="base")
+                        # Apply onset snapping: snap word starts to nearest 0.35s boundary
+                        words = wh_res.get("words", [])
+                        if words:
+                            snapped = []
+                            for w in words:
+                                w["start"] = round(w["start"] / 0.35) * 0.35
+                                w["end"] = round(w["end"] / 0.35) * 0.35 + 0.05
+                                snapped.append(w)
+                            transcript_words_cache[clip.get("clip_id", "unknown")] = snapped
+                    except Exception as e:
+                        pipeline_logger.warning(f"[{task_id}] Whisper failed for clip: {e}")
+                # Clean up temp audio
+                if Path(audio_path).exists():
+                    Path(audio_path).unlink(missing_ok=True)
+            tasks_state[task_id]["per_clip_transcript_words"] = transcript_words_cache
+            tasks_state[task_id]["needs_whisper_per_clip"] = False
+            record_stage("transcribe_per_clip", f"clips={len(selected)}")
 
         # ── Step 5: Download the video ONCE (low quality), cut locally ──
         selected = clips_candidates[: req.max_clips]
