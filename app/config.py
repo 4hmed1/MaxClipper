@@ -140,3 +140,6 @@ if os.getenv("MAXCLIPPER_DATA_DIR"):
     USER_STATE_DIR = USER_DATA_DIR / "state"
     MAXCLIPPER_DATA_DIR = Path(os.getenv("MAXCLIPPER_DATA_DIR"))
     USER_DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+# Caption style definitions are defined in app/config/caption_styles.py
+# and registered in app/main.py via the /api/styles endpoint.

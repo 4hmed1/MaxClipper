@@ -905,14 +905,24 @@ async def health_check():
         version = "unknown"
     return {"status": "ok", "name": "Max Clipper", "version": version}
 
-
 @app.get("/")
 def serve_index():
-    """Serve the bundled frontend studio."""
-    return FileResponse(STATIC_DIR / "index.html")
+    from fastapi.responses import FileResponse
+    return FileResponse("app/static/index.html")
 
-
-@app.post("/api/process")
+@app.get("/api/styles")
+def get_styles():
+    """Return available caption styles from config."""
+    # Load style definitions via importlib
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "app.config.caption_styles",
+        "app/config/caption_styles.py"
+    )
+    if spec and spec.loader:
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+    return {"styles": mod.STYLE_DEFINITIONS}
 def process_video_endpoint(req: ProcessRequest, background_tasks: BackgroundTasks):
     """Start background video clipping pipeline."""
     # Deduplicate: same video ID + same settings while a job is queued or running.
