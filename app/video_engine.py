@@ -2,7 +2,9 @@ import os
 import subprocess
 import uuid
 from pathlib import Path
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
+from maxclipper.timeline import build_timeline_from_sections
+
 from app.config import CLIPS_DIR, FONTS_DIR
 from app.captions.track import caption_track_from_words
 from app.render_manager import render_clip as render_manager_clip
@@ -76,6 +78,11 @@ def render_clip(
 ) -> Dict[str, Any]:
     """
     Cuts video clip, reframes to 9:16 vertical, and burns kinetic subtitles with ffmpeg.
+
+    Key change from v7: ALL word timestamps are rebased through the Timeline model
+    so captions stay synchronized with the edited clip, even after silence removal
+    or jump cuts. Word timestamps from Whisper are source-absolute; this function
+    maps them to output-relative times.
     """
     clip_id = str(uuid.uuid4())[:8]
     if not output_filename:
@@ -87,35 +94,64 @@ def render_clip(
 
     duration = max(1.0, end_time - start_time)
 
-    # PROVE TIME BASE CONTRACT: words are source-relative times, clip_start/end are applied at render seek
-    import subprocess
-    source_end = duration  # default if ffprobe fails
-    try:
-        ffprobe_cmd = ["ffprobe", "-hide_banner", "-show_entries",
-                       "format=duration,start_time", "-v", "error",
-                       source_video]
-        probe = subprocess.run(ffprobe_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, text=True)
-        lines = [l for l in probe.stdout.strip().split('\n') if ':' in l]
-        source_start = float([l for l in lines if l.startswith('start_time:')][0].split(':')[1])
-        source_duration = float([l for l in lines if l.startswith('duration:')][0].split(':')[1])
-        source_end = source_start + source_duration
-        # Validate that clip_start/end are within source bounds
-        assert source_start <= start_time < source_end, f"clip_start {start_time} outside source [{source_start}, {source_end})"  # noqa: E501
-        assert 0 <= end_time <= source_end, f"clip_end {end_time} outside source [0, {source_end})"  # noqa: E501
-    except Exception as e:
-        print(f"[VideoEngine] PROBE ERROR: {e}")
-        source_start, source_end = 0.0, duration
+    # -------------------------------------------------------------------------
+    # STEP 1: Build Timeline from the clip's source segment
+    # -------------------------------------------------------------------------
+    # The clip covers source times [start_time, end_time]. We build a Timeline
+    # with one segment covering this range. Cuts can be added later for silence
+    # removal or jump cuts, but for now the timeline simply represents the clip
+    # window.
+    timeline = build_timeline_from_sections([(start_time, end_time)])
 
-    print(f"[VideoEngine] Clip #{clip_id}: source={source_start:.1f}..{source_end:.1f}s, requested={start_time:.1f}..{end_time:.1f}s (duration={duration:.1f}s)")
-    print(f"[VideoEngine] Clip #{clip_id}: First word (if any): {words[0] if words else 'NONE'} ... Last word: {words[-1] if words else 'NONE'}")
+    # -------------------------------------------------------------------------
+    # STEP 2: Rebase all word timestamps through the Timeline
+    # -------------------------------------------------------------------------
+    # Whisper word timestamps are source-absolute (e.g., start=34.21 means 34.21s
+    # into the full video). We map each word to output-relative time so that
+    # captions appear at the correct position in the clipped output.
+    #
+    # Formula: output_time = timeline.map_source_to_output(source_time) - clip_start_offset
+    # where clip_start_offset = start_time (the clip's start in source time).
+    # This makes output_time = 0 at the clip's start.
+    
+    # First, determine the clip_start_offset for the caller
+    clip_start_offset = start_time  # source time → output_time offset
 
-    # 1. Generate Kinetic ASS Subtitles using the new captions/track.py module
-    has_subtitles = bool(words)
+    # Rebase each word
+    reb_words: List[Dict[str, Any]] = []
+    for w in words:
+        src_start = w.get("start", 0.0)
+        src_end = w.get("end", 0.0)
+        
+        # Map through timeline: compute output-relative time
+        out_start = timeline.map_source_to_output(src_start)
+        out_end = timeline.map_source_to_output(src_end)
+        
+        # Convert to be relative to clip start (output 0 at clip start)
+        out_start_rel = out_start - clip_start_offset
+        out_end_rel = out_end - clip_start_offset
+        
+        # Clamp to clip bounds [0, duration]
+        out_start_rel = max(0.0, min(out_start_rel, duration))
+        out_end_rel = max(0.0, min(out_end_rel, duration))
+        
+        # Only include if there's any actual time
+        if out_end_rel > out_start_rel:
+            reb_words.append({
+                "word": w.get("word", ""),
+                "start": round(out_start_rel, 4),
+                "end": round(out_end_rel, 4),
+            })
+
+    # -------------------------------------------------------------------------
+    # STEP 3: Generate Kinetic ASS Subtitles using rebased word times
+    # -------------------------------------------------------------------------
+    has_subtitles = bool(reb_words)
     if has_subtitles:
         ass_content, meta = caption_track_from_words(
-            words=words,
-            clip_start=start_time,
-            clip_end=end_time,
+            words=reb_words,
+            clip_start=0.0,  # already relative to clip start
+            clip_end=duration,
             style_name=subtitle_style,
             words_per_batch=3,
             pause_threshold=0.35,
@@ -134,24 +170,27 @@ def render_clip(
         dialogue_count = ass_content.count('Dialogue:')
         if dialogue_count == 0:
             print(f"[VideoEngine] CRITICAL ERROR: Caption generation produced NO Dialogue events for clip {clip_id}")
-            raise ValueError(f"CAPTIONS_FAILED: Generated ASS has no Dialogue events (words={len(words)}, style={subtitle_style})")
+            raise ValueError(f"CAPTIONS_FAILED: Generated ASS has no Dialogue events (words={len(reb_words)}, style={subtitle_style})")
 
         first_diag_line = [l for l in ass_content.split('\n') if l.startswith('Dialogue:')][0]
         first_time = _parse_ass_time(first_diag_line.split(',')[2].strip())
-        first_real_time = first_time + start_time  # Convert ASS time to source time
+        # ASS times are already relative to clip start (clip_start=0.0)
+        # first_time is the ASS time; the real source time would be first_time + start_time
 
         # Write the ASS file
         Path(sub_path).parent.mkdir(parents=True, exist_ok=True)
         Path(sub_path).write_text(ass_content, encoding="utf-8")
 
         print(f"[VideoEngine] Clip #{clip_id}: ASS generated with {dialogue_count} Dialogue events")
-        print(f"[VideoEngine] Clip #{clip_id}: First Dialogue at ASS_time={first_time:.2f}s -> Real_time={first_real_time:.2f}s")
+        print(f"[VideoEngine] Clip #{clip_id}: First Dialogue at ASS_time={first_time:.2f}s (relative to clip start)")
         print(f"[VideoEngine] Clip #{clip_id}: Meta: {meta}")
 
-    # 2. Construct ffmpeg filter graph
+    # -------------------------------------------------------------------------
+    # STEP 4: Construct ffmpeg filter graph
+    # -------------------------------------------------------------------------
     escaped_sub = escape_ffmpeg_path(sub_path)
-    escape_ffmpeg_path(str(FONTS_DIR))
     
+    # Build the filter graph based on layout
     if layout == "split_blur":
         # 9:16 Vertical Short with Blurred Background & Centered Crisp Foreground
         # OPTIMIZATION: Blur at 270x480 (low res) then upscale - much faster than blurring 1080x1920
@@ -186,72 +225,20 @@ def render_clip(
             filter_complex = ""
             map_out = None
 
-    cmd = [
-        "ffmpeg",
-        "-y",
-        "-nostdin",
-        "-ss", str(start_time),   # Seek BEFORE input for faster seeking
-        "-i", source_video,
-        "-t", str(duration)
-    ]
-
-    if filter_complex:
-        if layout == "split_blur":
-            cmd += ["-filter_complex", filter_complex, "-map", map_out, "-map", "0:a?"]
-        else:
-            cmd += ["-vf", filter_complex]
-
-    cmd += [
-        "-c:v", "libx264",
-        "-preset", "veryfast",
-        "-crf", "28",
-        "-pix_fmt", "yuv420p",
-        "-c:a", "aac",
-        "-b:a", "128k",
-        "-movflags", "+faststart",
-        output_path
-    ]
-
-    print(f"[VideoEngine] Rendering clip {output_filename} ({duration:.1f}s)...")
-    # Build the FFmpeg command with filter graph (same as the filter_complex below)
-    escaped_sub = escape_ffmpeg_path(str(sub_path))
-    escape_ffmpeg_path(str(FONTS_DIR))
+    # -------------------------------------------------------------------------
+    # STEP 5: Build ffmpeg command
+    # -------------------------------------------------------------------------
+    # NOTE: We use -ss AFTER -i for accurate seeking when re-encoding.
+    # -ss before -i does stream-copy seeking which may not be accurate for
+    # variable frame rate or non-zero start_time streams.
+    # When captions are present, we always re-encode (no stream-copy).
     
-    if layout == "split_blur":
-        filter_complex = (
-            "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
-            "scale=270:480,boxblur=24:6,eq=brightness=-0.18,"
-            "scale=1080:1920[bg];"
-            "[0:v]scale=1080:-2[fg];"
-            "[bg][fg]overlay=(W-w)/2:(H-h)/2[base]"
-        )
-        if has_subtitles:
-            filter_complex += f";[base]subtitles='{escaped_sub}'[final]"
-            map_out = "[final]"
-        else:
-            filter_complex += ""
-            map_out = "[base]"
-    elif layout == "center_crop":
-        base_filter = "scale=-2:1920,crop=1080:1920"
-        if has_subtitles:
-            filter_complex = f"{base_filter},subtitles='{escaped_sub}'"
-        else:
-            filter_complex = base_filter
-        map_out = None
-    else:
-        if has_subtitles:
-            filter_complex = f"subtitles='{escaped_sub}'"
-            map_out = None
-        else:
-            filter_complex = ""
-            map_out = None
-
     ffmpeg_cmd = [
         "ffmpeg",
         "-y",
         "-nostdin",
-        "-ss", str(start_time),
-        "-i", source_video,
+        "-i", source_video,    # -i FIRST, then -ss for accurate seeking
+        "-ss", str(start_time), # Seek to clip start (accurate with -i after)
         "-t", str(duration)
     ]
 
@@ -264,27 +251,25 @@ def render_clip(
     ffmpeg_cmd += [
         "-c:v", "libx264",
         "-preset", "veryfast",
-        "-crf", "28",
+        "-crf", "22",
         "-pix_fmt", "yuv420p",
         "-c:a", "aac",
-        "-b:a", "128k",
+        "-b:a", "160k",
         "-movflags", "+faststart",
         output_path
     ]
 
-    result = render_manager_clip(
-        input_path=source_video,
-        output_path=output_path,
-        duration=duration,
-        clip_id=clip_id,
-        ffmpeg_cmd=ffmpeg_cmd,
-    )
-    if result["success"]:
+    print(f"[VideoEngine] Rendering clip {output_filename} ({duration:.1f}s)...")
+    print(f"[VideoEngine] Clip #{clip_id}: Timeline segment [{start_time:.1f}, {end_time:.1f}]s")
+    print(f"[VideoEngine] Clip #{clip_id}: {len(reb_words)} rebased words (from {len(words)} source words)")
+    print(f"[VideoEngine] Clip #{clip_id}: First word start: {reb_words[0]['start'] if reb_words else 'NONE'}s, end: {reb_words[-1]['end'] if reb_words else 'NONE'}s")
+
+    try:
+        subprocess.run(ffmpeg_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
         # Extract thumbnail
         extract_thumbnail(output_path, thumb_path, timestamp=min(1.5, duration / 2))
 
         # KEEP the ASS file until job deletion (never delete immediately)
-        # DO NOT run os.remove(sub_path) here
 
         return {
             "success": True,
@@ -298,9 +283,9 @@ def render_clip(
             "headline": headline,
             "download_url": f"/api/clips/download/{output_filename}"
         }
-    else:
-        # Render failed - return error message from log
+    except subprocess.CalledProcessError as e:
+        print(f"[VideoEngine] Render error: {e.stderr.decode('utf-8', errors='ignore')}")
         return {
             "success": False,
-            "error": result["error"]
+            "error": "FFmpeg encoding error during clip synthesis."
         }
