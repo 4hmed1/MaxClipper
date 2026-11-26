@@ -1,0 +1,15 @@
+compile: PASS
+import_app_main: PASS
+pytest: PASS
+pytest_output: e-packages/fastapi/applications.py:5039: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    return self.router.on_event(event_type)  # ty: ignore[deprecated]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+================== 16 passed, 3 skipped, 2 warnings in 1.22s ===================
+
+server_curl: PASS HTTP 200
