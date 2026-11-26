@@ -26,18 +26,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import re
 
-# Load style definitions from caption_styles.py module
-import importlib.util
-import pathlib
-
-_caption_styles_path = pathlib.Path(__file__).resolve().parent.parent / "config" / "caption_styles.py"
-spec = importlib.util.spec_from_file_location("app.config.caption_styles", str(_caption_styles_path))
-if spec and spec.loader:
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    STYLES = mod.STYLE_DEFINITIONS
-else:
-    STYLES = {}
+# Unified style definitions from app/styles/caption_styles.py
+from app.styles.caption_styles import STYLE_DEFINITIONS as STYLES
 
 from maxclipper.resilience.exceptions import CaptionError, FONT_MISSING
 

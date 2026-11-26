@@ -913,16 +913,9 @@ def serve_index():
 @app.get("/api/styles")
 def get_styles():
     """Return available caption styles from config."""
-    # Load style definitions via importlib
-    import importlib.util
-    spec = importlib.util.spec_from_file_location(
-        "app.config.caption_styles",
-        "app/config/caption_styles.py"
-    )
-    if spec and spec.loader:
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-    return {"styles": mod.STYLE_DEFINITIONS}
+    # Load style definitions from app/styles/caption_styles.py
+    from app.styles.caption_styles import STYLE_DEFINITIONS
+    return {"styles": STYLE_DEFINITIONS}
 
 @app.post("/api/process")
 def process_video_endpoint(req: ProcessRequest, background_tasks: BackgroundTasks):
