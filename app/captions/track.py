@@ -26,7 +26,21 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import re
 
+# Load style definitions from caption_styles.py module
+import importlib.util
+import pathlib
+
+_caption_styles_path = pathlib.Path(__file__).resolve().parent.parent / "config" / "caption_styles.py"
+spec = importlib.util.spec_from_file_location("app.config.caption_styles", str(_caption_styles_path))
+if spec and spec.loader:
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    STYLES = mod.STYLE_DEFINITIONS
+else:
+    STYLES = {}
+
 from maxclipper.resilience.exceptions import CaptionError, FONT_MISSING
+
 
 # ---------------------------------------------------------------------------
 # Types
@@ -671,9 +685,28 @@ def generate_ass_events(
         Complete ASS content string ready to be written to file.
     """
 
-    style = STYLES.get(style_name, STYLES["vibrant_gold"])
+    # Look up style from unified definitions
+    style = STYLES.get(style_name)
+    if not style:
+        raise ValueError(f"Unknown caption style: {style_name}")
 
-    # Build the ASS header
+    # Map new-style definitions to ASS format
+    s = style
+    # New style keys: font, font_size, base_color, active_color, emphasis_color,
+    #                animation, case, stroke_color, stroke_width, shadow_color, shadow_offset
+    # Map to ASS keys used below:
+    font_name = s.get("font", "Montserrat ExtraBold")
+    font_size_pts = s.get("font_size", 96)
+    primary_color = s.get("base_color", "#FFFFFF")       # base -> primary
+    highlight_color = s.get("active_color", "#FF00FF")   # active -> highlight
+    outline_color = s.get("stroke_color", "#000000")     # stroke -> outline
+    back_color = "&H00000000&"                           # default transparent back
+    bold = -1 if s.get("case") == "uppercase" else 0     # uppercase -> bold
+    outline_width = s.get("stroke_width", 4)
+    shadow_color = s.get("shadow_color", "#000000")      # shadow_color -> shadow
+    shadow_offset = s.get("shadow_offset", 2)
+
+    # Initialize ASS lines list (was previously defined earlier in function)
     ass_lines: List[str] = [
         "[Script Info]",
         "ScriptType: v4.00+",
@@ -685,20 +718,10 @@ def generate_ass_events(
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
     ]
 
-    # Add the kinetic style
-    s = style
-    primary = s["primary_color"]
-    highlight = s["highlight_color"]
-    outline = s["outline_color"]
-    back = s["back_color"]
-    bold = s["bold"]
-    outline_w = s["outline"]
-    shadow = s["shadow"]
-
     style_line = (
-        f"Style: {DEFAULT_STYLE_NAME},{s['font_name']},{s['font_size'] * 2.3},"
-        f"{primary},&H000000FF&,{outline},{back},{bold},0,0,0,"
-        f"100,100,1,0,1,{outline_w},{shadow * 2},5,50,50,120,1"
+        f"Style: KineticViral,{font_name},{int(font_size_pts * 2.3)},"
+        f"{primary_color},&H000000FF&,{outline_color},{back_color},{bold},0,0,0,"
+        f"100,100,1,0,1,{outline_width},{shadow_offset * 2},5,50,50,120,1"
     )
     ass_lines.append(style_line)
     ass_lines.append("")
@@ -735,8 +758,8 @@ def generate_ass_events(
             # NOTE: in Python f-strings, \\ → \ (single backslash in output),
             # which is what ASS expects. DO NOT use \\\\ (that produces \\).
             phrase_parts.append(
-                f"{{\\k{centis}\\fscx118\\fscy118\\c{highlight}}}{w_text}"
-                f"{{\\fscx100\\fscy100\\c{primary}}}"
+                f"{{\\k{centis}\\fscx118\\fscy118\\c{highlight_color}}}{w_text}"
+                f"{{\\fscx100\\fscy100\\c{primary_color}}}"
             )
 
         text_line = " ".join(phrase_parts)

@@ -2,59 +2,7 @@ from typing import List, Dict, Any
 from pathlib import Path
 
 # Professional Subtitle Style Presets (ASS uses BGR hex format: &H00BBGGRR&)
-STYLES = {
-    "vibrant_gold": {
-        "font_name": "Montserrat ExtraBold",
-        "font_size": 28,
-        "primary_color": "&H00FFFFFF&",    # Crisp White inactive
-        "highlight_color": "&H0022E6FF&",  # Electric Vibrant Gold/Yellow
-        "outline_color": "&H00000000&",    # Deep Pure Black Outline
-        "back_color": "&H80000000&",       # Soft Shadow
-        "bold": -1,
-        "outline": 5,
-        "shadow": 2,
-        "uppercase": True
-    },
-    "neon_green": {
-        "font_name": "Poppins ExtraBold",
-        "font_size": 30,
-        "primary_color": "&H00FFFFFF&",
-        "highlight_color": "&H0033FF55&",  # Intense Neon Cyber Green
-        "outline_color": "&H00000000&",
-        "back_color": "&H90000000&",
-        "bold": -1,
-        "outline": 6,
-        "shadow": 3,
-        "uppercase": True
-    },
-    "cyber_cyan": {
-        "font_name": "Inter",
-        "font_size": 28,
-        "primary_color": "&H00F0F0F0&",
-        "highlight_color": "&H00FFF000&",  # Electric Neon Cyan
-        "outline_color": "&H00000000&",
-        "back_color": "&H70000000&",
-        "bold": -1,
-        "outline": 5,
-        "shadow": 2,
-        "uppercase": True
-    },
-    "minimal": {
-        "font_name": "Inter",
-        "font_size": 22,
-        "primary_color": "&H00FFFFFF&",
-        "highlight_color": "&H00A0A0FF&",
-        "outline_color": "&H00202020&",
-        "back_color": "&H60000000&",
-        "bold": 0,
-        "outline": 3,
-        "shadow": 1,
-        "uppercase": False
-    }
-}
-STYLES["hormozi"] = STYLES["vibrant_gold"]
-STYLES["mrbeast"] = STYLES["neon_green"]
-STYLES["cyber"] = STYLES["cyber_cyan"]
+from app.config.caption_styles import STYLE_DEFINITIONS as STYLES
 
 def format_ass_time(seconds: float) -> str:
     """Format seconds into ASS timestamp H:MM:SS.cs"""
@@ -78,7 +26,9 @@ def generate_ass_subtitles(
     Generates high-retention ASS subtitles with TikTok/Reels kinetic word-pop scale animations.
     Uses \\fscx118\\fscy118 pop-in animation with instant color transitions.
     """
-    style = STYLES.get(style_name, STYLES["vibrant_gold"])
+    style = STYLES.get(style_name)
+    if not style:
+        raise ValueError(f"Unknown caption style: {style_name}")
 
     # Filter words strictly inside clip window
     clip_words = [

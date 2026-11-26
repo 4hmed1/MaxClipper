@@ -923,7 +923,7 @@ def get_styles():
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
     return {"styles": mod.STYLE_DEFINITIONS}
-@app.post("PATH")
+
 @app.post("/api/process")
 def process_video_endpoint(req: ProcessRequest, background_tasks: BackgroundTasks):
     """Start background video clipping pipeline."""
