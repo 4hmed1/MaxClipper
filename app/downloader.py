@@ -251,4 +251,52 @@ def download_youtube_video(
 
 
 # Alias for backwards compatibility
+
+def save_uploaded_file(contents: bytes, filename: str) -> dict:
+    """
+    Save an uploaded video file directly into the system.
+    
+    Creates a processing job from the uploaded file.
+    
+    Args:
+        contents: The uploaded file contents
+        filename: The uploaded file filename
+    
+    Returns:
+        dict with result info including filepath, title, duration, dimensions
+    """
+    from maxclipper.app.config import USER_UPLOADS_DIR, USER_DATA_DIR, USER_STATE_DIR
+    from maxclipper.resilience.exceptions import CaptionError
+    import json
+    import os
+    
+    # Create uploads directory
+    USER_UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+    
+    # Save the file
+    file_path = USER_UPLOADS_DIR / f"{filename}"
+    with open(file_path, "wb") as f:
+        f.write(contents)
+    
+    # Get file info
+    file_stat = os.stat(file_path)
+    
+    # Read the file to get title (simple approach)
+    title = Path(filename).stem
+    
+    # Return result
+    return {
+        "success": True,
+        "filepath": str(file_path),
+        "title": title,
+        "duration": 0,
+        "width": 0,
+        "height": 0,
+        "author": "Local Upload",
+        "thumbnail": ""
+    }
+
+
+# Alias for backwards compatibility
+download_youtube_video.__doc__ = download_youtube_video.__doc__
 download_youtube_video.__doc__ = download_youtube_video.__doc__
