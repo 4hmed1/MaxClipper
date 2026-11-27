@@ -686,7 +686,7 @@ def format_ass_time(seconds: float) -> str:
 # ASS style line: "Style: Name, Fontname, Fontsize, PrimaryColour, ..."
 # We generate a minimal style that the caller provides; this function just
 # returns the style name string.
-DEFAULT_STYLE_NAME = "KineticViral"
+DEFAULT_STYLE_NAME = "bold_pop"
 
 
 def generate_ass_events(
@@ -767,7 +767,7 @@ def generate_ass_events(
     ]
 
     style_line = (
-        f"Style: KineticViral,{font_name},{font_size_pts},"
+        f"Style: {style_name},{font_name},{font_size_pts},"
         f"{primary_color},&H000000FF&,{outline_color},{back_color},{bold},0,0,0,"
         f"100,100,1,0,1,{outline_width},{shadow_offset * 2},5,50,50,120,1"
     )
@@ -820,7 +820,7 @@ def generate_ass_events(
         # Layer 0, no name, the computed times
         dialog = (
             f"Dialogue: 0,{format_ass_time(ev_start)},{format_ass_time(ev_end)},"
-            f"{DEFAULT_STYLE_NAME},,0,0,0,,{{\\pos(540, 1305)}}{text_line}"
+            f"{style_name},,0,0,0,,{{\\pos(540, 1305)}}{text_line}"
         )
         ass_lines.append(dialog)
 

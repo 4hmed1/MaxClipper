@@ -3,11 +3,14 @@ set -uo pipefail
 PASS=0
 FAIL=0
 
+source /home/max/Documents/viralforge-ai/venv/bin/activate
+
 run_test() {
     local name="$1"
     local cmd="$2"
     echo "--- TEST: $name ---"
-    if eval "$cmd" > /tmp/proof_${PASS}_${FAIL}.out 2>&1; then
+    # Use 'source venv/bin/activate && cmd' inline
+    if eval "source /home/max/Documents/viralforge-ai/venv/bin/activate && $cmd" > /tmp/proof_${PASS}_${FAIL}.out 2>&1; then
         echo "  PASS: $name"
         PASS=$((PASS+1))
     else
