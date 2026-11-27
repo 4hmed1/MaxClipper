@@ -101,7 +101,7 @@ STYLE_DEFINITIONS = {
     "case": "uppercase",
     "base_color": "#00FFFF",
     "active_color": "#FF9F43",
-    "emphasis_color": "#FF00FF",
+    "emphasis_color": "#FF6B6B",
     "animation": "pop-in",
     "animation_duration_ms": 80,
     "stroke_color": "#000000",
@@ -134,3 +134,46 @@ STYLE_DEFINITIONS = {
     "animation_easing": "ease-out"
   }
 }
+
+# Legacy style ID migration table
+# Maps old UI style IDs to current style definitions.
+# "none" maps to captions-off (no subtitles).
+LEGACY_STYLE_MIGRATION = {
+    "pop-bold": "maxclipper",
+    "neon-night": "hormozi",
+    "comic-burst": "highlighter",
+    "heavy-impact": "beast",
+    "slim-tall": "minimalist",
+    "clean-lowercase": "clean",
+    "karaoke-glow": "karaoke",
+    "none": "off",  # disables subtitles
+}
+
+def migrate_style_id(style_id: str) -> str:
+    """Map a legacy style ID to the current style system.
+    
+    Args:
+        style_id: The legacy style ID from the UI.
+        
+    Returns:
+        The current style id, or "clean" as fallback.
+    """
+    if style_id in LEGACY_STYLE_MIGRATION:
+        new_id = LEGACY_STYLE_MIGRATION[style_id]
+        # Log the migration
+        import logging
+        _logger = logging.getLogger("maxclipper.style_migration")
+        if new_id == "off":
+            _logger.info(f"Legacy style '{style_id}' mapped to 'off' (no subtitles)")
+        else:
+            _logger.info(f"Legacy style '{style_id}' migrated to '{new_id}'")
+        return new_id
+    # Unknown ID: default to 'clean' and log warning
+    import logging
+    _logger = logging.getLogger("maxclipper.style_migration")
+    _logger.warning(f"Unknown style ID '{style_id}', defaulting to 'clean'")
+    return "clean"
+
+# Make STYLES an alias for _STYLES (so that code that still references the
+# old module-level dirs should still work via the platformdirs versions).
+STYLES = _STYLES = STYLE_DEFINITIONS

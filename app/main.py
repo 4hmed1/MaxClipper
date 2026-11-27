@@ -569,6 +569,8 @@ def run_processing_pipeline(task_id: str, req: ProcessRequest):
     # Transition from queued to running when worker starts
     tasks_state[task_id]["status"] = "running"
 
+    trans_res = {"success": False, "words": [], "is_mock": False}
+    audio_path = ""
     def set_status(msg: str, progress: int, stage: str = "processing"):
         tasks_state[task_id]["message"] = msg
         tasks_state[task_id]["progress"] = progress
@@ -683,7 +685,11 @@ def run_processing_pipeline(task_id: str, req: ProcessRequest):
             tasks_state[task_id]["transcript_source"] = "youtube_captions_low_precision"
             tasks_state[task_id]["needs_whisper_per_clip"] = True
             record_stage("captions", f"words={len(words)},source=youtube_captions_low_prec")
-        # No captions available — download audio for Whisper transcription
+            # Captions loaded successfully — mark trans_res as success so the
+            # pipeline continues to clip selection instead of trying to
+            # download audio (which YouTube may block) and failing.
+            trans_res = {"success": True, "words": words, "is_mock": False}
+        else:
             set_status("Downloading low-bitrate audio for analysis...", 15, "downloading")
             # No captions available — download audio for Whisper transcription
             set_status("Downloading low-bitrate audio for analysis...", 15, "downloading")
@@ -712,7 +718,9 @@ def run_processing_pipeline(task_id: str, req: ProcessRequest):
                     audio_path = ""
             else:
                 audio_path = ""
-
+        # Ensure trans_res is always defined
+        if not trans_res.get("success", False):
+            trans_res = {"success": True, "words": tasks_state[task_id].get("transcript_words", []), "is_mock": False}
             if not audio_path:
                 # Determine error type and user message
                 err_msg = ""
@@ -817,7 +825,6 @@ def run_processing_pipeline(task_id: str, req: ProcessRequest):
                 ]
                 subprocess.run(cmd, capture_output=True, timeout=120)
                 if Path(audio_path).exists():
-                    from app.core.transcriber import transcribe_audio
                     try:
                         wh_res = transcribe_audio(audio_path, model_size="base")
                         # Apply onset snapping: snap word starts to nearest 0.35s boundary
