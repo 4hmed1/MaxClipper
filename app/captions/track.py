@@ -1083,3 +1083,24 @@ def caption_track_from_words(
 # ---------------------------------------------------------------------------
 
 
+
+
+# ---- ASS post-fix: valid &HBBGGRR& colors + sane font size (temporary, remove once generator is fixed) ----
+import re as _re
+def _ass_fix(_t):
+    _t = _re.sub(r'#([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})',
+                 lambda m: '&H%s%s%s&' % (m.group(3).upper(), m.group(2).upper(), m.group(1).upper()), _t)
+    def _fs(m):
+        size = int(float(m.group(2)))
+        if size > 130:
+            print("WARNING: caption font size %d too large, using 100" % size)
+            size = 100
+        return m.group(1) + str(size) + m.group(3)
+    return _re.sub(r'^(Style:\s*[^,]*,[^,]*,)(\d+(?:\.\d+)?)(,)', _fs, _t, flags=_re.M)
+
+_orig_ctfw = caption_track_from_words
+def caption_track_from_words(*a, **k):
+    out = _orig_ctfw(*a, **k)
+    if isinstance(out, tuple) and out and isinstance(out[0], str):
+        return (_ass_fix(out[0]),) + tuple(out[1:])
+    return out
