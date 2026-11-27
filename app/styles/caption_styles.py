@@ -2,6 +2,7 @@
 STYLE_DEFINITIONS = {
   "hormozi": {
     "font": "Anton",
+    "font_name": "Anton",
     "font_size": 96,
     "case": "uppercase",
     "base_color": "#FFFFFF",
@@ -21,6 +22,7 @@ STYLE_DEFINITIONS = {
   },
   "beast": {
     "font": "Anton",
+    "font_name": "Anton",
     "font_size": 96,
     "case": "uppercase",
     "base_color": "#FF0000",
@@ -40,6 +42,7 @@ STYLE_DEFINITIONS = {
   },
   "karaoke": {
     "font": "Montserrat",
+    "font_name": "Montserrat",
     "font_size": 80,
     "case": "sentence",
     "base_color": "#FFFFFF",
@@ -59,6 +62,7 @@ STYLE_DEFINITIONS = {
   },
   "highlighter": {
     "font": "Poppins",
+    "font_name": "Poppins",
     "font_size": 88,
     "case": "sentence",
     "base_color": "#FFFFFF",
@@ -78,6 +82,7 @@ STYLE_DEFINITIONS = {
   },
   "clean": {
     "font": "Inter",
+    "font_name": "Inter",
     "font_size": 84,
     "case": "sentence",
     "base_color": "#FFFFFF",
@@ -97,6 +102,7 @@ STYLE_DEFINITIONS = {
   },
   "maxclipper": {
     "font": "Montserrat ExtraBold",
+    "font_name": "Montserrat ExtraBold",
     "font_size": 90,
     "case": "uppercase",
     "base_color": "#00FFFF",
@@ -116,6 +122,7 @@ STYLE_DEFINITIONS = {
   },
   "minimalist": {
     "font": "Inter",
+    "font_name": "Inter",
     "font_size": 72,
     "case": "sentence",
     "base_color": "#FFFFFF",

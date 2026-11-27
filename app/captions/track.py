@@ -22,12 +22,59 @@ CAPTION_CENTER_Y_RATIO = 0.68  # 68% from top for vertical caption position
 
 from dataclasses import dataclass
 from pathlib import Path
+from app.config import FONTS_DIR
+from app.config import FONTS_DIR as _DEFAULT_FONTS_DIR
 from typing import Any, Dict, List, Optional, Tuple
 
 import re
 
 # Unified style definitions from app/styles/caption_styles.py
 from app.styles.caption_styles import STYLE_DEFINITIONS as STYLES
+
+def _resolve_font(font_name: str, fonts_dir: Path = FONTS_DIR) -> Path:
+    """Resolve a font name to a Path, searching fonts_dir first, then system paths.
+
+    Returns the Path to the .ttf file. Raises CaptionError if not found.
+    """
+    # Normalize: strip all spaces and hyphens for robust matching
+    normalized_name = font_name.lower().replace(" ", "").replace("-", "")
+
+    # 1. Search in the bundled fonts directory
+    if fonts_dir.exists():
+        for f in fonts_dir.glob("*.ttf"):
+            f_norm = f.name.lower().replace(" ", "").replace("-", "")
+            if normalized_name in f_norm or font_name.lower() in f.name.lower():
+                return f.resolve()
+
+    # 2. Search system font directories (read-only fallback)
+    system_dirs = [
+        Path("/usr/share/fonts/TTF"),
+        Path("/usr/share/fonts/OTF"),
+        Path("/usr/local/share/fonts"),
+        Path.home() / ".local" / "share" / "fonts",
+        Path("/System/Library/Fonts"),
+        Path("/Library/Fonts"),
+    ]
+    for sd in system_dirs:
+        if sd.exists():
+            for f in sd.glob("*.ttf"):
+                f_norm = f.name.lower().replace(" ", "").replace("-", "")
+                if normalized_name in f_norm or font_name.lower() in f.name.lower():
+                    return f.resolve()
+
+    # 3. If not found anywhere, raise CaptionError with fix action
+    raise CaptionError(
+        f"Caption font '{font_name}' not found in bundled fonts directory ({fonts_dir}) "
+        f"or any system font directory. Place the open-license (.ttf/.otf) font file there, "
+        f"or add it to the bundle. No silent fallback to system DejaVu.",
+        error_code=FONT_MISSING,
+        fix_action=(
+            f"Copy a .ttf version of '{font_name}' into {fonts_dir}, "
+            f"or set CAPTION_FONTS_DIR to a directory containing the font, "
+            f"then restart maxclipper."
+        )
+)
+_STYLES = STYLES
 
 from maxclipper.resilience.exceptions import CaptionError, FONT_MISSING
 
@@ -1035,193 +1082,4 @@ def caption_track_from_words(
 # Style presets (BGR hex format: &H00BBGGRR&)
 # ---------------------------------------------------------------------------
 
-_STYLES = {
-    "vibrant_gold": {
-        "font_name": "Montserrat ExtraBold",
-        "font_size": 28,
-        "primary_color": "&H00FFFFFF&",    # Crisp White inactive
-        "highlight_color": "&H0022E6FF&",  # Electric Vibrant Gold/Yellow
-        "outline_color": "&H00000000&",    # Deep Pure Black Outline
-        "back_color": "&H80000000&",       # Soft Shadow
-        "bold": -1,
-        "outline": 5,
-        "shadow": 2,
-        "uppercase": True
-    },
-    "neon_green": {
-        "font_name": "Montserrat ExtraBold",
-        "font_size": 30,
-        "primary_color": "&H00FFFFFF&",
-        "highlight_color": "&H0033FF55&",  # Intense Neon Cyber Green
-        "outline_color": "&H00000000&",
-        "back_color": "&H90000000&",
-        "bold": -1,
-        "outline": 6,
-        "shadow": 3,
-        "uppercase": True
-    },
-    "cyber_cyan": {
-        "font_name": "Inter",
-        "font_size": 28,
-        "primary_color": "&H00F0F0F0&",
-        "highlight_color": "&H00FFF000&",  # Electric Neon Cyan
-        "outline_color": "&H00000000&",
-        "back_color": "&H70000000&",
-        "bold": -1,
-        "outline": 5,
-        "shadow": 2,
-        "uppercase": False
-    },
-    "minimal": {
-        "font_name": "Montserrat ExtraBold",
-        "font_size": 96,
-        "primary_color": "&H00FFFFFF&",
-        "highlight_color": "&H00A0A0FF&",
-        "outline_color": "&H00202020&",
-        "back_color": "&H60000000&",
-        "bold": 0,
-        "outline": 3,
-        "shadow": 1,
-        "uppercase": False
-    },
-}
 
-# Make STYLES an alias for _STYLES (so both import styles work)
-STYLES = _STYLES
-
-
-# Ensure the _STYLES dict is the one referenced throughout the module
-# by re-assigning any internal references after the dict creation.
-# (All internal code uses _STYLES or STYLES interchangeably; this just
-# guarantees the names are resolvable.)
-
-# ---------------------------------------------------------------------------
-# Font resolution: bundled open-license fonts with system fallbacks
-# ---------------------------------------------------------------------------
-
-from app.config import FONTS_DIR as _DEFAULT_FONTS_DIR
-
-
-def _resolve_font(font_name: str, fonts_dir: Path = _DEFAULT_FONTS_DIR) -> Path:
-    """Resolve a font name to a Path, searching fonts_dir first, then system paths.
-
-    Returns the Path to the .ttf file. Raises CaptionError if not found.
-    """
-    # Normalize: strip all spaces and hyphens for robust matching
-    normalized_name = font_name.lower().replace(" ", "").replace("-", "")
-
-    # 1. Search in the bundled fonts directory
-    if fonts_dir.exists():
-        for f in fonts_dir.glob("*.ttf"):
-            f_norm = f.name.lower().replace(" ", "").replace("-", "")
-            if normalized_name in f_norm or font_name.lower() in f.name.lower():
-                return f.resolve()
-
-    # 2. Search system font directories (read-only fallback)
-    system_dirs = [
-        Path("/usr/share/fonts/TTF"),
-        Path("/usr/share/fonts/OTF"),
-        Path("/usr/local/share/fonts"),
-        Path.home() / ".local" / "share" / "fonts",
-        Path("/System/Library/Fonts"),
-        Path("/Library/Fonts"),
-    ]
-    for sd in system_dirs:
-        if sd.exists():
-            for f in sd.glob("*.ttf"):
-                f_norm = f.name.lower().replace(" ", "").replace("-", "")
-                if normalized_name in f_norm or font_name.lower() in f.name.lower():
-                    return f.resolve()
-
-    # 3. If not found anywhere, raise CaptionError with fix action
-    raise CaptionError(
-        f"Caption font '{font_name}' not found in bundled fonts directory ({fonts_dir}) "
-        f"or any system font directory. Place the open-license (.ttf/.otf) font file there, "
-        f"or add it to the bundle. No silent fallback to system DejaVu.",
-        error_code=FONT_MISSING,
-        fix_action=(
-            f"Copy a .ttf version of '{font_name}' into {fonts_dir}, "
-            f"or set CAPTION_FONTS_DIR to a directory containing the font, "
-            f"then restart maxclipper."
-        ),
-    )
-
-# Export symbols
-
-def _is_valid_font(path: Path) -> bool:
-    """Check that a font file has a valid OpenType signature and is larger than 30 KB."""
-    try:
-        data = path.read_bytes()
-        if len(data) <= 30 * 1024:  # must be > 30 KB
-            return False
-        # Valid OpenType/SFNT signatures
-        valid = {b"\x00\x01\x00\x00", b"OTTO", b"ttcf", b"true"}
-        if data[:4] not in valid:
-            return False
-        return True
-    except Exception:
-        return False
-
-
-def _verify_fonts_at_startup() -> None:
-    """Verify that all style fonts can be resolved at module import time.
-
-    This fails fast if any bundled font is missing or invalid, preventing silent
-    DejaVu fallback which produces a cheap-looking output.
-    """
-    import logging
-    from pathlib import Path
-    logger = logging.getLogger(__name__)
-    fonts_dir = Path(_DEFAULT_FONTS_DIR).resolve()
-    for style_name, style in _STYLES.items():
-        try:
-            font_path = _resolve_font(style["font_name"])
-            if not _is_valid_font(font_path):
-                raise CaptionError(
-                    f"Font for style '{style_name}' is not a valid OpenType font "
-                    f"({font_path.name}): must have valid signature and be >30 KB.",
-                    error_code=FONT_MISSING,
-                    fix_action=(
-                        f"Replace {font_path.name} with a valid .ttf/.otf font file "
-                        f"> 30 KB with a valid OpenType signature, "
-                        f"or place it in {fonts_dir}."
-                    ),
-                )
-            logger.info(f"Font resolved and valid: {style_name} -> {font_path.name}")
-        except CaptionError as e:
-            logger.error(f"STARTUP FAIL: {e.message}")
-            # Re-raise so the app won't start with missing/invalid fonts
-            raise
-
-_VERIFY_FONTS_AT_STARTUP = _verify_fonts_at_startup()
-
-# ---- safety net: never crash a render because of a style-id mismatch ----
-_orig_caption_track_from_words = caption_track_from_words
-
-def caption_track_from_words(*args, **kwargs):
-    import logging
-    try:
-        return _orig_caption_track_from_words(*args, **kwargs)
-    except ValueError as e:
-        if "Unknown caption style" not in str(e) or "style_name" not in kwargs:
-            raise
-        bad = kwargs["style_name"]
-        try:
-            from app.styles.caption_styles import STYLE_DEFINITIONS as _SD
-            cands = ["hormozi"] + [k for k in _SD if k != "hormozi"]
-        except Exception:
-            cands = ["hormozi", "clean", "beast"]
-        last = e
-        for name in cands:
-            if name == bad:
-                continue
-            try:
-                kwargs["style_name"] = name
-                out = _orig_caption_track_from_words(*args, **kwargs)
-                msg = f"Caption style {bad!r} unknown to renderer; used {name!r} instead"
-                print("WARNING:", msg)
-                logging.getLogger().warning(msg)
-                return out
-            except ValueError as e2:
-                last = e2
-        raise last
