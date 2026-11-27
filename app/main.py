@@ -217,7 +217,7 @@ class ProcessRequest(BaseModel):
     length_min: Optional[float] = None
     length_max: Optional[float] = None
     aspect: Optional[str] = "9:16"
-    caption_style: Optional[str] = "pop-bold"
+    caption_style: Optional[str] = "hormozi"
     framing: Optional[str] = "auto"
     hook_text: Optional[bool] = False
     tighten_pauses: Optional[bool] = True
@@ -1052,7 +1052,7 @@ async def upload_file_endpoint(background_tasks: BackgroundTasks, file: UploadFi
                 length_min=15.0,
                 length_max=30.0,
                 aspect="9:16",
-                caption_style="pop-bold",
+                caption_style="hormozi",
                 framing="auto",
             ))
         except Exception as e:
@@ -1241,7 +1241,7 @@ def resume_task_endpoint(task_id: str, background_tasks: BackgroundTasks):
         length_max=state.get("length_max") or state.get("max_duration") or 60.0,
         measured_speed_mbps=state.get("measured_speed_mbps", 2.0),
         layout=state.get("layout", "split_blur"),
-        caption_style=state.get("caption_style", "pop-bold"),
+        caption_style=state.get("caption_style", "hormozi"),
     )
     # Mark the old task as superseded so the new run is the live one.
     state["status"] = "interrupted"

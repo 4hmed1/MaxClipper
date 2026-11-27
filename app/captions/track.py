@@ -519,7 +519,7 @@ def group_words(
     words: List[Word],
     *,
     words_per_batch: int = 3,
-    pause_threshold: float = 0.12,  # 120 ms snapping window (was 0.35 s)
+    pause_threshold: float = 0.25,  # 120 ms snapping window (was 0.35 s)
     max_words_per_group: int = 4,
 ) -> List[CaptionGroup]:
     """Group words into caption groups.
@@ -781,7 +781,7 @@ def caption_track_from_json3(
     clip_end: float = 1.0,
     style_name: str = "vibrant_gold",
     words_per_batch: int = 3,
-    pause_threshold: float = 0.12,  # 120 ms snapping window (was 0.35 s)
+    pause_threshold: float = 0.25,  # 120 ms snapping window (was 0.35 s)
     max_words_per_group: int = 4,
     mask_profanity: bool = True,
     censor_mode: str = "OFF",
@@ -937,7 +937,7 @@ def caption_track_from_words(
     clip_end: float = 1.0,
     style_name: str = "vibrant_gold",
     words_per_batch: int = 3,
-    pause_threshold: float = 0.12,  # 120 ms snapping window (was 0.35 s)
+    pause_threshold: float = 0.25,  # 120 ms snapping window (was 0.35 s)
     max_words_per_group: int = 4,
     mask_profanity: bool = True,
     censor_mode: str = "OFF",

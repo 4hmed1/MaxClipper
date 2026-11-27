@@ -33,7 +33,7 @@
     clipLengthMin: 30,
     clipLengthMax: 45,
     aspect: '9:16',
-    captionStyle: 'pop-bold',
+    captionStyle: 'hormozi',
     framing: 'auto',
     hookText: false,
     tightenPauses: true,

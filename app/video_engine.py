@@ -5,6 +5,15 @@ from pathlib import Path
 from typing import Dict, Any, List, Optional
 from maxclipper.timeline import build_timeline_from_sections
 
+# Old UI style ids -> current style ids
+LEGACY_STYLE_MAP = {
+    "pop-bold": "hormozi", "neon-night": "maxclipper", "comic-burst": "beast",
+    "heavy-impact": "beast", "slim-tall": "minimalist",
+    "vibrant_gold": "hormozi", "neon_green": "beast", "cyber_cyan": "maxclipper",
+    "mrbeast": "beast", "cyber": "maxclipper",
+}
+
+
 from app.config import CLIPS_DIR, FONTS_DIR
 from app.captions.track import caption_track_from_words
 from app.render_manager import render_clip as render_manager_clip
@@ -152,7 +161,7 @@ def render_clip(
             words=reb_words,
             clip_start=0.0,  # already relative to clip start
             clip_end=duration,
-            style_name=subtitle_style,
+            style_name=LEGACY_STYLE_MAP.get(subtitle_style, subtitle_style),
             words_per_batch=3,
             pause_threshold=0.35,
             max_words_per_group=4,
