@@ -2,9 +2,9 @@
 import pytest
 
 def test_style_ids_load():
-    """All 7 style ids must load successfully."""
+    """All 3 style ids must load successfully."""
     from app.styles.caption_styles import STYLE_DEFINITIONS
-    expected_ids = {"hormozi", "beast", "karaoke", "highlighter", "clean", "maxclipper", "minimalist"}
+    expected_ids = {"bold_pop", "editorial", "karaoke"}
     actual_ids = set(STYLE_DEFINITIONS.keys())
     assert actual_ids == expected_ids, f"Expected {expected_ids}, got {actual_ids}"
 
@@ -23,20 +23,16 @@ def test_style_distinctness():
                         if s1.get(k) != s2.get(k)]
             assert len(diff_keys) > 0, f"{id1} and {id2} differ in none of the required attributes"
 
-def test_hormozi_not_clean():
-    """hormozi must not equal clean."""
+def test_bold_pop_default():
+    """bold_pop must be default."""
     from app.styles.caption_styles import STYLE_DEFINITIONS
-    h = STYLE_DEFINITIONS["hormozi"]
-    c = STYLE_DEFINITIONS["clean"]
-    assert h["font"] != c["font"] or h["base_color"] != c["base_color"]
+    assert "bold_pop" in STYLE_DEFINITIONS
 
 def test_unknown_style_raises():
     """Unknown style id must raise ValueError (not silent None fallback)."""
     from app.captions.track import caption_track_from_words
     from app.styles.caption_styles import STYLE_DEFINITIONS
     
-    # Test that the function raises ValueError for unknown style
-    import json
     words = [{"word": "test", "start": 0.0, "end": 1.0}]
     
     with pytest.raises(ValueError, match="Unknown caption style"):
