@@ -1194,3 +1194,34 @@ def _verify_fonts_at_startup() -> None:
             raise
 
 _VERIFY_FONTS_AT_STARTUP = _verify_fonts_at_startup()
+
+# ---- safety net: never crash a render because of a style-id mismatch ----
+_orig_caption_track_from_words = caption_track_from_words
+
+def caption_track_from_words(*args, **kwargs):
+    import logging
+    try:
+        return _orig_caption_track_from_words(*args, **kwargs)
+    except ValueError as e:
+        if "Unknown caption style" not in str(e) or "style_name" not in kwargs:
+            raise
+        bad = kwargs["style_name"]
+        try:
+            from app.styles.caption_styles import STYLE_DEFINITIONS as _SD
+            cands = ["hormozi"] + [k for k in _SD if k != "hormozi"]
+        except Exception:
+            cands = ["hormozi", "clean", "beast"]
+        last = e
+        for name in cands:
+            if name == bad:
+                continue
+            try:
+                kwargs["style_name"] = name
+                out = _orig_caption_track_from_words(*args, **kwargs)
+                msg = f"Caption style {bad!r} unknown to renderer; used {name!r} instead"
+                print("WARNING:", msg)
+                logging.getLogger().warning(msg)
+                return out
+            except ValueError as e2:
+                last = e2
+        raise last
