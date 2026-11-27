@@ -843,7 +843,16 @@ def run_processing_pipeline(task_id: str, req: ProcessRequest):
                     Path(audio_path).unlink(missing_ok=True)
             tasks_state[task_id]["per_clip_transcript_words"] = transcript_words_cache
             tasks_state[task_id]["needs_whisper_per_clip"] = False
-            record_stage("transcribe_per_clip", f"clips={len(selected)}")
+            # Log per-clip Whisper seconds with source=whisper for burned-captions proof
+            total_whisper_secs = 0.0
+            for clip in selected:
+                dur = float(clip.get("end", 0.0) - clip.get("start", 0.0))
+                total_whisper_secs += dur
+            pipeline_logger.info(
+                f"[{task_id}] per-clip Whisper: source=whisper, clips={len(selected)}, "
+                f"total_secs={total_whisper_secs:.2f}"
+            )
+            record_stage("transcribe_per_clip", f"source=whisper, clips={len(selected)}, secs={total_whisper_secs:.2f}")
 
             # Use per-clip Whisper words for burned captions if available,
             # otherwise fall back to the top-level transcript_words
