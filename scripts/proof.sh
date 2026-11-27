@@ -17,6 +17,9 @@ run_test() {
     fi
 }
 
+export MAXCLIPPER_DATA_DIR=/tmp/maxclipper_proof_$$
+mkdir -p "$MAXCLIPPER_DATA_DIR"
+
 # 1. Compile check
 run_test "compile_all" "cd /home/max/Documents/viralforge-ai && python -c 'import app.main'"
 
@@ -41,10 +44,16 @@ run_test "verify_sync" "cd /home/max/Documents/viralforge-ai && python3 /tmp/tes
 # 8. ui_honesty
 run_test "ui_honesty" "cd /home/max/Documents/viralforge-ai && python3 /tmp/test_ui_honesty.py"
 
-# 9. git status
+# 9. ASS color check (no #hex colors)
+run_test "ass_colors" "cd /home/max/Documents/viralforge-ai && python3 /tmp/test_ass_colors.py"
+
+# 10. Pixel caption test (render with/without captions, compare pixels)
+run_test "pixel_captions" "cd /home/max/Documents/viralforge-ai && python3 /tmp/test_pixel_captions.py"
+
+# 11. git status
 run_test "git_status" "cd /home/max/Documents/viralforge-ai && git status --short | wc -l | xargs -I{} echo \"changed: {} files\" && git log --oneline | head -5"
 
-# 10. Final summary
+# 12. Final summary
 echo ""
 echo "========================================="
 echo "PROOF RESULTS"

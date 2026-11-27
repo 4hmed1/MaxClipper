@@ -7,10 +7,13 @@ from maxclipper.timeline import build_timeline_from_sections
 
 # Old UI style ids -> current style ids
 LEGACY_STYLE_MAP = {
-    "pop-bold": "hormozi", "neon-night": "maxclipper", "comic-burst": "beast",
-    "heavy-impact": "beast", "slim-tall": "minimalist",
-    "vibrant_gold": "hormozi", "neon_green": "beast", "cyber_cyan": "maxclipper",
-    "mrbeast": "beast", "cyber": "maxclipper",
+    "pop-bold": "bold_pop", "neon-night": "bold_pop", "comic-burst": "bold_pop",
+    "heavy-impact": "bold_pop", "slim-tall": "editorial",
+    "vibrant_gold": "bold_pop", "neon_green": "bold_pop", "cyber_cyan": "bold_pop",
+    "mrbeast": "bold_pop", "cyber": "bold_pop",
+    "clean-lowercase": "karaoke",
+    "karaoke-glow": "karaoke",
+    "none": "off",
 }
 
 
@@ -198,6 +201,7 @@ def render_clip(
     # STEP 4: Construct ffmpeg filter graph
     # -------------------------------------------------------------------------
     escaped_sub = escape_ffmpeg_path(sub_path)
+    fontsdir = escape_ffmpeg_path(str(FONTS_DIR))
     
     # Build the filter graph based on layout
     if layout == "split_blur":
@@ -211,7 +215,7 @@ def render_clip(
             "[bg][fg]overlay=(W-w)/2:(H-h)/2[base]"
         )
         if has_subtitles:
-            filter_complex += f";[base]subtitles='{escaped_sub}'[final]"
+            filter_complex += f";[base]subtitles='{escaped_sub}:fontsdir={fontsdir}'[final]"
             map_out = "[final]"
         else:
             map_out = "[base]"
@@ -220,7 +224,7 @@ def render_clip(
         # Direct Center 9:16 Vertical Crop
         base_filter = "scale=-2:1920,crop=1080:1920"
         if has_subtitles:
-            filter_complex = f"{base_filter},subtitles='{escaped_sub}'"
+            filter_complex = f"{base_filter},subtitles='{escaped_sub}:fontsdir={fontsdir}'"
         else:
             filter_complex = base_filter
         map_out = None
@@ -228,7 +232,7 @@ def render_clip(
     else:
         # Original Aspect Ratio
         if has_subtitles:
-            filter_complex = f"subtitles='{escaped_sub}'"
+            filter_complex = f"subtitles='{escaped_sub}:fontsdir={fontsdir}'"
             map_out = None
         else:
             filter_complex = ""

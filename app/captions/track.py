@@ -31,6 +31,15 @@ import re
 # Unified style definitions from app/styles/caption_styles.py
 from app.styles.caption_styles import STYLE_DEFINITIONS as STYLES
 
+def hex_to_ass(hex_color: str) -> str:
+    """Convert #RRGGBB to ASS &HBBGGRR& format."""
+    hex_color = hex_color.lstrip("#")
+    if len(hex_color) != 6:
+        return "&H00000000&"
+    r, g, b = hex_color[0:2], hex_color[2:4], hex_color[4:6]
+    return f"&H{b.upper()}{g.upper()}{r.upper()}&"
+
+
 def _resolve_font(font_name: str, fonts_dir: Path = FONTS_DIR) -> Path:
     """Resolve a font name to a Path, searching fonts_dir first, then system paths.
 
@@ -729,19 +738,21 @@ def generate_ass_events(
 
     # Map new-style definitions to ASS format
     s = style
-    # New style keys: font, font_size, base_color, active_color, emphasis_color,
+    # New style keys: font, font_name, font_size, base_color, active_color, emphasis_color,
     #                animation, case, stroke_color, stroke_width, shadow_color, shadow_offset
-    # Map to ASS keys used below:
-    font_name = s.get("font", "Montserrat ExtraBold")
-    font_size_pts = s.get("font_size", 96)
-    primary_color = s.get("base_color", "#FFFFFF")       # base -> primary
-    highlight_color = s.get("active_color", "#FF00FF")   # active -> highlight
-    outline_color = s.get("stroke_color", "#000000")     # stroke -> outline
-    back_color = "&H00000000&"                           # default transparent back
-    bold = -1 if s.get("case") == "uppercase" else 0     # uppercase -> bold
-    outline_width = s.get("stroke_width", 4)
-    shadow_color = s.get("shadow_color", "#000000")      # shadow_color -> shadow
-    shadow_offset = s.get("shadow_offset", 2)
+    font_name = s.get("font_name", s.get("font", "Montserrat ExtraBold"))
+    font_size_pts = int(s.get("font_size", 96))
+    # Clamp font size to 5-7% of PlayResY (1920) = 96-134 px
+    playres_y = 1920
+    font_size_pts = max(64, min(font_size_pts, int(playres_y * 0.07)))
+    primary_color = hex_to_ass(s.get("base_color", "#FFFFFF"))       # base -> primary
+    highlight_color = hex_to_ass(s.get("active_color", "#00FFFF"))   # active -> highlight
+    outline_color = hex_to_ass(s.get("stroke_color", "#000000"))     # stroke -> outline
+    shadow_color_ass = hex_to_ass(s.get("shadow_color", "#000000"))  # shadow_color -> shadow
+    back_color = "&H00000000&"                                       # default transparent back
+    bold = -1 if s.get("case") == "uppercase" else 0                 # uppercase -> bold
+    outline_width = int(s.get("stroke_width", 4))
+    shadow_offset = int(s.get("shadow_offset", 2))
 
     # Initialize ASS lines list (was previously defined earlier in function)
     ass_lines: List[str] = [
@@ -756,7 +767,7 @@ def generate_ass_events(
     ]
 
     style_line = (
-        f"Style: KineticViral,{font_name},{int(font_size_pts * 2.3)},"
+        f"Style: KineticViral,{font_name},{font_size_pts},"
         f"{primary_color},&H000000FF&,{outline_color},{back_color},{bold},0,0,0,"
         f"100,100,1,0,1,{outline_width},{shadow_offset * 2},5,50,50,120,1"
     )
@@ -1085,22 +1096,3 @@ def caption_track_from_words(
 
 
 
-# ---- ASS post-fix: valid &HBBGGRR& colors + sane font size (temporary, remove once generator is fixed) ----
-import re as _re
-def _ass_fix(_t):
-    _t = _re.sub(r'#([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})',
-                 lambda m: '&H%s%s%s&' % (m.group(3).upper(), m.group(2).upper(), m.group(1).upper()), _t)
-    def _fs(m):
-        size = int(float(m.group(2)))
-        if size > 130:
-            print("WARNING: caption font size %d too large, using 100" % size)
-            size = 100
-        return m.group(1) + str(size) + m.group(3)
-    return _re.sub(r'^(Style:\s*[^,]*,[^,]*,)(\d+(?:\.\d+)?)(,)', _fs, _t, flags=_re.M)
-
-_orig_ctfw = caption_track_from_words
-def caption_track_from_words(*a, **k):
-    out = _orig_ctfw(*a, **k)
-    if isinstance(out, tuple) and out and isinstance(out[0], str):
-        return (_ass_fix(out[0]),) + tuple(out[1:])
-    return out
