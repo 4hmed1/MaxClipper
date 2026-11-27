@@ -30,15 +30,15 @@ run_test "server_health" "cd /home/max/Documents/viralforge-ai && timeout 10 pyt
 run_test "api_styles" "cd /home/max/Documents/viralforge-ai && python3 /tmp/test_api_styles.py"
 
 # 5. Offline e2e fixture
-run_test "offline_e2e_fixture" "cd /home/max/Documents/viralforge-ai && python3 -c 'import subprocess; from pathlib import Path; test_dir = Path(\"/tmp/maxclipper_test_fixture\"); test_dir.mkdir(exist_ok=True); video_path = test_dir / \"test_input.mp4\"; cmd = [\"ffmpeg\", \"-y\", \"-f\", \"lavfi\", \"-i\", \"color=c=black:s=1080x1920:d=10\", \"-vf\", \"drawtext=text=\\\"Test Caption\\\":fontsize=60:fontcolor=white:x=(w-text_w)/2:y=(h-text_h)/2\", str(video_path)]; result = subprocess.run(cmd, capture_output=True, text=True); print(f\"Video: rc={result.returncode}\")'"
+run_test "offline_e2e_fixture" "cd /home/max/Documents/viralforge-ai && python3 /tmp/test_offline_e2e.py"
 
 # 6. Style distinctness
-run_test "style_distinctness" "cd /home/max/Documents/viralforge-ai && python3 -c 'import sys; sys.path.insert(0,\".\"); from app.styles.caption_styles import STYLE_DEFINITIONS; texts = []; [texts.append(v.get(\"emphasis_color\",\"\")) for v in STYLE_DEFINITIONS.values()]; uniq = len(set(texts)); print(f\"Distinct: {uniq}/{len(STYLE_DEFINITIONS)}\"); assert uniq == len(STYLE_DEFINITIONS), \"Not distinct!\"; print(\"PASS\")'"
+run_test "style_distinctness" "cd /home/max/Documents/viralforge-ai && python3 /tmp/test_style_distinctness.py"
 
-# 7. verify-sync - using a script file
+# 7. verify-sync
 run_test "verify_sync" "cd /home/max/Documents/viralforge-ai && python3 /tmp/test_verify_sync.py"
 
-# 8. UI honesty - using a script file
+# 8. ui_honesty
 run_test "ui_honesty" "cd /home/max/Documents/viralforge-ai && python3 /tmp/test_ui_honesty.py"
 
 # 9. git status
@@ -52,7 +52,6 @@ echo "========================================="
 echo "PASS: $PASS"
 echo "FAIL: $FAIL"
 echo "========================================="
-
 if [ "$FAIL" -gt 0 ]; then
     echo "OVERALL: FAIL - $FAIL test(s) failed, $PASS passed"
     exit 1
