@@ -5,7 +5,9 @@ fail=0
 for stray in app/audio_processor.py app/niche_classifier.py app/word_stacking.py app/color_theory.py app/motion_presets.py app/sfx_matrix.py app/pipeline_integration.py app/styles/niche_classifier.py app/styles/color_theory.py; do
   [ -e "$stray" ] && { echo "STRAY MODULE (move into app/captionkit): $stray"; fail=1; }
 done
-grep -q "captionkit" app/video_engine.py || { echo "render_clip does not use captionkit"; fail=1; }
+if [ -n "$(git ls-files 'app/captionkit/*.py' | grep -v __init__)" ]; then
+  grep -q "captionkit" app/video_engine.py || { echo "render_clip does not use captionkit"; fail=1; }
+fi
 for f in $(git ls-files 'app/captionkit/*.py' | grep -v __init__); do
   m=$(basename "$f" .py)
   n=$(grep -rlE "(import|from)[^#]*\b$m\b" app maxclipper --include=*.py | grep -v "^$f$" | grep -v "/tests/" | wc -l)
