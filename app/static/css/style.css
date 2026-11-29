@@ -520,9 +520,10 @@ body {
 /* Caption style gallery */
 .caption-style-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
   gap: var(--space-3);
   margin-bottom: var(--space-4);
+  overflow-x: hidden;
 }
 
 .caption-style-tile {
@@ -532,6 +533,13 @@ body {
   padding: var(--space-3);
   cursor: pointer;
   transition: all var(--transition-fast);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  box-sizing: border-box;
+  min-height: 120px;
 }
 
 .caption-style-tile:hover { border-color: var(--border-strong); }
@@ -540,34 +548,43 @@ body {
   box-shadow: 0 0 0 2px var(--accent-ring);
 }
 
+/* Cap preview text size so it fits inside the card */
 .caption-style-preview {
-  height: 48px;
+  height: auto;
   margin-bottom: var(--space-2);
   background: var(--bg-surface);
   border-radius: var(--radius-sm);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 0.625rem;
+  font-size: clamp(0.5rem, 0.5vw + 0.3rem, 0.875rem);
   font-weight: 700;
   overflow: hidden;
+  padding: 4px 2px;
+  min-height: 24px;
+  line-height: 1.2;
 }
 
 .caption-style-name {
-  font-size: 0.6875rem;
+  font-size: clamp(0.55rem, 0.55vw + 0.25rem, 0.75rem);
   font-weight: 600;
   color: var(--text-primary);
-  margin-bottom: 1px;
+  margin: 1px 0 0 0;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .caption-style-font {
-  font-size: 0.625rem;
+  font-size: clamp(0.45rem, 0.45vw + 0.2rem, 0.625rem);
   color: var(--text-tertiary);
-}
-
-/* Framing dropdown */
-.framing-select {
+  text-align: center;
   width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
   padding: var(--space-3);
   background: var(--bg-input);
   border: 1px solid var(--border);

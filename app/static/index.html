@@ -267,7 +267,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     const previewText = styleId.charAt(0).toUpperCase() + styleId.slice(1);
                     html += '<div class="caption-style-tile" data-style="' + styleId + '" ';
                     html += 'style="font-family: \'\'' + s.font + '\'\'; ';
-                    html += 'font-size: ' + s.font_size + 'px; ';
+                    html += 'font-size: ' + Math.min(s.font_size, 72) + 'px; ';
                     html += 'text-transform: ' + s.case + '; ';
                     html += 'color: ' + s.base_color + '; ';
                     html += 'background: ' + s.base_color + '; ';
@@ -277,7 +277,10 @@ document.addEventListener('DOMContentLoaded', function() {
                     html += 'width: 110px; '
                     html += 'display: inline-block; '
                     html += 'vertical-align: top; '
-                    html += 'cursor: pointer;">'
+                    html += 'cursor: pointer; '
+                    html += 'overflow: hidden; '
+                    html += 'text-overflow: ellipsis; '
+                    html += 'white-space: nowrap;">'
                     html += previewText + '</div>';
                 });
                 
