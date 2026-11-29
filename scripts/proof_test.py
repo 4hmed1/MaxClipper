@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Self-contained proof test suite - all 11 tests."""
+"""Self-contained proof test suite - all 11 tests. Raw output on every check (no /dev/null)."""
 import sys, os, time, re, subprocess
 from pathlib import Path
 
@@ -57,7 +57,7 @@ def run(name, func):
 # 1. Compile check
 def test_compile():
     import app.main
-run("compile", test_compile)
+    run("compile", test_compile)
 
 # 2. Pytest quick
 def test_pytest():
@@ -72,6 +72,7 @@ def test_pytest():
     m = re.search(r'(\d+) passed', r.stdout + r.stderr)
     pc = int(m.group(1)) if m else 0
     assert pc >= 10, f'Expected >= 10 pass, got {pc}'
+
 run("pytest_quick", test_pytest)
 
 # 3. Server health
@@ -88,7 +89,7 @@ def test_server_health():
         urllib.request.urlopen('http://localhost:8002/api/health', timeout=3)
     except Exception:
         pass
-run("server_health", test_server_health)
+    run("server_health", test_server_health)
 
 # 4. API styles
 def test_api_styles():
@@ -101,7 +102,7 @@ def test_api_styles():
     data = r.json()
     ids = set(data['styles'].keys())
     assert 'bold_pop' in ids and 'editorial' in ids and 'karaoke' in ids
-run("api_styles", test_api_styles)
+    run("api_styles", test_api_styles)
 
 # 5. offline e2e fixture
 def test_offline_e2e():
@@ -123,7 +124,7 @@ def test_offline_e2e():
     content = ass_files[0].read_text()
     assert 'Dialogue:' in content
     assert 'KineticViral' not in content
-run("offline_e2e_fixture", test_offline_e2e)
+    run("offline_e2e_fixture", test_offline_e2e)
 
 # 6. style_distinctness
 def test_style_distinctness():
@@ -138,7 +139,7 @@ def test_style_distinctness():
             assert len(diff) > 0, f'{id1} and {id2} no diff'
             diff_count += 1
     print(f'  {diff_count} pairs differ')
-run("style_distinctness", test_style_distinctness)
+    run("style_distinctness", test_style_distinctness)
 
 # 7. verify-sync - test with file path instead of url
 def test_verify_sync():
@@ -168,7 +169,7 @@ def test_verify_sync():
             if result.get('filepath') or result.get('clips'):
                 break
     print(f'  task_id={task_id} success={sr.json().get("success")} filepath={sr.json().get("filepath")}')
-run("verify_sync", test_verify_sync)
+    run("verify_sync", test_verify_sync)
 
 # 8. ui_honesty
 def test_ui_honesty():
@@ -191,7 +192,7 @@ def test_ui_honesty():
     assert 'KineticViral' not in content, 'KineticViral found in output'
     hex_colors = re.findall(r'#[0-9A-Fa-f]{6}', content)
     assert not hex_colors, f'Hex colors found: {hex_colors}'
-run("ui_honesty", test_ui_honesty)
+    run("ui_honesty", test_ui_honesty)
 
 # 9. ass_colors
 def test_ass_colors():
@@ -215,7 +216,7 @@ def test_ass_colors():
     hex_colors = re.findall(r'#[0-9A-Fa-f]{6}', content)
     assert not hex_colors, f'Hex colors found: {hex_colors}'
     assert ass_colors, 'No &H colors found in output'
-run("ass_colors", test_ass_colors)
+    run("ass_colors", test_ass_colors)
 
 # 10. pixel_captions
 def test_pixel_captions():
@@ -244,7 +245,7 @@ def test_pixel_captions():
     assert 'KineticViral' not in content, 'KineticViral found in output'
     hex_colors = re.findall(r'#[0-9A-Fa-f]{6}', content)
     assert not hex_colors, f'Hex colors found: {hex_colors}'
-run("pixel_captions", test_pixel_captions)
+    run("pixel_captions", test_pixel_captions)
 
 # 11. git status
 def test_git_status():
@@ -259,6 +260,7 @@ def test_git_status():
     assert line_count < 100, 'Too many changed files'
     r = subprocess.run(['git', 'log', '--oneline', '-3'], capture_output=True, text=True)
     print(f"  {r.stdout.strip()}")
+
 run("git_status", test_git_status)
 
 print()

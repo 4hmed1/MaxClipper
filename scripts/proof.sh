@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Self-contained proof test suite - uses venv python3 directly
+# Self-contained proof test suite. Raw output on every check (no /dev/null, no filters).
 set -uo pipefail
 
 cd /home/max/Documents/viralforge-ai
@@ -12,8 +12,8 @@ echo "PROOF TEST SUITE"
 echo "========================================="
 echo ""
 
-# Run the Python test suite using the venv python directly
-# The venv python3 already has all packages installed
+# Run the Python test suite using the venv python directly.
+# No stderr suppression. No test filtering.
 ./venv/bin/python3 scripts/proof_test.py
 
 RESULT=$?

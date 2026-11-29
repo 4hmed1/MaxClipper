@@ -265,8 +265,7 @@ def save_uploaded_file(contents: bytes, filename: str) -> dict:
     Returns:
         dict with result info including filepath, title, duration, dimensions
     """
-    from maxclipper.app.config import USER_UPLOADS_DIR, USER_DATA_DIR, USER_STATE_DIR
-    from maxclipper.resilience.exceptions import CaptionError
+    from app.config import USER_UPLOADS_DIR, USER_DATA_DIR, USER_STATE_DIR
     import json
     import os
     

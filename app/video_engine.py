@@ -1,30 +1,72 @@
 import os
+import sys
 import subprocess
 import uuid
 from pathlib import Path
 from typing import Dict, Any, List, Optional
 from maxclipper.timeline import build_timeline_from_sections
 
-# Old UI style ids -> current style ids
-LEGACY_STYLE_MAP = {
-    "pop-bold": "bold_pop", "neon-night": "bold_pop", "comic-burst": "bold_pop",
-    "heavy-impact": "bold_pop", "slim-tall": "editorial",
-    "vibrant_gold": "bold_pop", "neon_green": "bold_pop", "cyber_cyan": "bold_pop",
-    "mrbeast": "bold_pop", "cyber": "bold_pop",
-    "clean-lowercase": "karaoke",
-    "karaoke-glow": "karaoke",
-    "none": "off",
+# ---------------------------------------------------------------------------
+# tools/ holds the tested caption engine (tools/caption_clip.py).
+# We import it without copying its logic.
+# ---------------------------------------------------------------------------
+TOOLS_DIR = Path(__file__).resolve().parent.parent / "tools"
+if str(TOOLS_DIR) not in sys.path:
+    sys.path.insert(0, str(TOOLS_DIR))
+
+# UI / API caption style ids -> the two styles the tested engine implements.
+CAPTION_STYLE_MAP = {
+    # editorial family
+    "editorial": "editorial",
+    "slim-tall": "editorial",
+    "minimalist": "editorial",
+    "clean": "editorial",
+    "clean-lowercase": "editorial",
+    "karaoke": "editorial",
+    "karaoke-glow": "editorial",
+    # bold family
+    "bold": "bold",
+    "bold_pop": "bold",
+    "pop-bold": "bold",
+    "hormozi": "bold",
+    "neon-night": "bold",
+    "comic-burst": "bold",
+    "heavy-impact": "bold",
+    "beast": "bold",
+    "highlighter": "bold",
+    "maxclipper": "bold",
+    "vibrant_gold": "bold",
+    "neon_green": "bold",
+    "cyber_cyan": "bold",
+    "cyber": "bold",
+    "mrbeast": "bold",
 }
+
+# Style ids that mean "do not caption this clip".
+CAPTIONS_OFF = {"none", "off", "no_captions", ""}
 
 
 from app.config import CLIPS_DIR, FONTS_DIR
-from app.captions.track import caption_track_from_words
-from app.render_manager import render_clip as render_manager_clip
-from app.render_manager import render_clip as render_clip_manager
+
+
+def resolve_caption_style(style_id: str) -> Optional[str]:
+    """Map a UI/API style id to 'editorial', 'bold', or None (captions off).
+
+    Raises ValueError for unknown ids so the caller can surface a visible error.
+    """
+    key = (style_id or "").strip().lower()
+    if key in CAPTIONS_OFF:
+        return None
+    if key in CAPTION_STYLE_MAP:
+        return CAPTION_STYLE_MAP[key]
+    raise ValueError(
+        "Unknown caption style %r. Valid styles: %s, or 'none'."
+        % (style_id, ", ".join(sorted(CAPTION_STYLE_MAP)))
+    )
+
 
 def escape_ffmpeg_path(path: str) -> str:
     """Escape path for ffmpeg filtergraph syntax."""
-    # Replace backslashes with forward slashes, escape colons and special chars
     p = str(path).replace("\\", "/")
     p = p.replace(":", "\\:")
     p = p.replace("'", "\\'")
@@ -33,15 +75,10 @@ def escape_ffmpeg_path(path: str) -> str:
 
 
 def _parse_ass_time(time_str: str) -> float:
-    """Parse an ASS subtitle timing string into seconds.
-
-    ASS time format: H:MM:SS.cs or M:SS.cs (hours omitted if 0).
-    Examples: "0:00.30" --> 0.3, "1:23.45" --> 83.45
-    """
+    """Parse an ASS subtitle timing string into seconds."""
     time_str = time_str.strip()
     parts = time_str.split(":")
     if len(parts) == 3:
-        # H:MM:SS.cs
         hours = int(parts[0])
         mins = int(parts[1])
         secs_centis = parts[2]
@@ -49,7 +86,6 @@ def _parse_ass_time(time_str: str) -> float:
         centis = int(round(float("0." + secs_centis.split(".")[1]) * 100)) if "." in secs_centis and len(secs_centis.split(".")) > 1 else 0
         return hours * 3600 + mins * 60 + secs + centis / 100.0
     elif len(parts) == 2:
-        # M:SS.cs
         mins_sec = parts[1].split(".")
         mins = int(parts[0])
         secs = int(mins_sec[0]) if len(mins_sec) > 0 else 0
@@ -85,128 +121,64 @@ def render_clip(
     words: List[Dict[str, Any]],
     headline: str = "",
     layout: str = "split_blur",
-    subtitle_style: str = "hormozi",
+    subtitle_style: str = "bold_pop",
     output_filename: str = ""
 ) -> Dict[str, Any]:
-    """
-    Cuts video clip, reframes to 9:16 vertical, and burns kinetic subtitles with ffmpeg.
+    """Cut, reframe, and caption a clip.
 
-    Key change from v7: ALL word timestamps are rebased through the Timeline model
-    so captions stay synchronized with the edited clip, even after silence removal
-    or jump cuts. Word timestamps from Whisper are source-absolute; this function
-    maps them to output-relative times.
+    Pipeline:
+      1. Render a caption-free clip to outputs/nocap/<name> (kept for proofing).
+      2. Call the tested engine tools/caption_clip.py caption_video() to burn
+         captions onto a temp file.
+      3. Atomically replace outputs/clips/<name> with the captioned file.
+
+    If captions are enabled and the engine fails, the job FAILS. A clip is
+    never written without captions silently.
     """
     clip_id = str(uuid.uuid4())[:8]
     if not output_filename:
         output_filename = f"clip_{clip_id}_{int(start_time)}_{int(end_time)}.mp4"
-        
+
     output_path = str(CLIPS_DIR / output_filename)
-    sub_path = str(CLIPS_DIR / f"sub_{clip_id}.ass")
+    nocap_dir = Path(CLIPS_DIR).parent / "nocap"
+    nocap_dir.mkdir(parents=True, exist_ok=True)
+    nocap_path = str(nocap_dir / output_filename)
     thumb_path = str(CLIPS_DIR / f"thumb_{clip_id}.jpg")
 
     duration = max(1.0, end_time - start_time)
 
+    # Resolve the caption style up front: unknown id must fail loudly.
+    try:
+        engine_style = resolve_caption_style(subtitle_style)
+    except ValueError as e:
+        print(f"[VideoEngine] {e}")
+        return {"success": False, "error": str(e)}
+
     # -------------------------------------------------------------------------
-    # STEP 1: Build Timeline from the clip's source segment
+    # STEP 1: Rebase word timestamps to clip-relative time
     # -------------------------------------------------------------------------
-    # The clip covers source times [start_time, end_time]. We build a Timeline
-    # with one segment covering this range. Cuts can be added later for silence
-    # removal or jump cuts, but for now the timeline simply represents the clip
-    # window.
     timeline = build_timeline_from_sections([(start_time, end_time)])
+    clip_start_offset = start_time
 
-    # -------------------------------------------------------------------------
-    # STEP 2: Rebase all word timestamps through the Timeline
-    # -------------------------------------------------------------------------
-    # Whisper word timestamps are source-absolute (e.g., start=34.21 means 34.21s
-    # into the full video). We map each word to output-relative time so that
-    # captions appear at the correct position in the clipped output.
-    #
-    # Formula: output_time = timeline.map_source_to_output(source_time) - clip_start_offset
-    # where clip_start_offset = start_time (the clip's start in source time).
-    # This makes output_time = 0 at the clip's start.
-    
-    # First, determine the clip_start_offset for the caller
-    clip_start_offset = start_time  # source time → output_time offset
-
-    # Rebase each word
     reb_words: List[Dict[str, Any]] = []
     for w in words:
         src_start = w.get("start", 0.0)
         src_end = w.get("end", 0.0)
-        
-        # Map through timeline: compute output-relative time
-        out_start = timeline.map_source_to_output(src_start)
-        out_end = timeline.map_source_to_output(src_end)
-        
-        # Convert to be relative to clip start (output 0 at clip start)
-        out_start_rel = out_start - clip_start_offset
-        out_end_rel = out_end - clip_start_offset
-        
-        # Clamp to clip bounds [0, duration]
-        out_start_rel = max(0.0, min(out_start_rel, duration))
-        out_end_rel = max(0.0, min(out_end_rel, duration))
-        
-        # Only include if there's any actual time
-        if out_end_rel > out_start_rel:
+        out_start = timeline.map_source_to_output(src_start) - clip_start_offset
+        out_end = timeline.map_source_to_output(src_end) - clip_start_offset
+        out_start = max(0.0, min(out_start, duration))
+        out_end = max(0.0, min(out_end, duration))
+        if out_end > out_start:
             reb_words.append({
                 "word": w.get("word", ""),
-                "start": round(out_start_rel, 4),
-                "end": round(out_end_rel, 4),
+                "start": round(out_start, 4),
+                "end": round(out_end, 4),
             })
 
     # -------------------------------------------------------------------------
-    # STEP 3: Generate Kinetic ASS Subtitles using rebased word times
+    # STEP 2: Build ffmpeg command for the CAPTION-FREE clip
     # -------------------------------------------------------------------------
-    has_subtitles = bool(reb_words)
-    if has_subtitles:
-        ass_content, meta = caption_track_from_words(
-            words=reb_words,
-            clip_start=0.0,  # already relative to clip start
-            clip_end=duration,
-            style_name=LEGACY_STYLE_MAP.get(subtitle_style, subtitle_style),
-            words_per_batch=3,
-            pause_threshold=0.35,
-            max_words_per_group=4,
-            mask_profanity=True,
-            censor_mode="OFF",
-            margin_v=420,
-            wrap_style=2,
-            max_lines=2,
-            max_chars_per_line=16,
-            font_name="Montserrat ExtraBold",
-            font_size=96,
-            uppercase=False,
-        )
-        # FAIL LOUDLY: Validate that ASS actually has Dialogue events
-        dialogue_count = ass_content.count('Dialogue:')
-        if dialogue_count == 0:
-            print(f"[VideoEngine] CRITICAL ERROR: Caption generation produced NO Dialogue events for clip {clip_id}")
-            raise ValueError(f"CAPTIONS_FAILED: Generated ASS has no Dialogue events (words={len(reb_words)}, style={subtitle_style})")
-
-        first_diag_line = [l for l in ass_content.split('\n') if l.startswith('Dialogue:')][0]
-        first_time = _parse_ass_time(first_diag_line.split(',')[2].strip())
-        # ASS times are already relative to clip start (clip_start=0.0)
-        # first_time is the ASS time; the real source time would be first_time + start_time
-
-        # Write the ASS file
-        Path(sub_path).parent.mkdir(parents=True, exist_ok=True)
-        Path(sub_path).write_text(ass_content, encoding="utf-8")
-
-        print(f"[VideoEngine] Clip #{clip_id}: ASS generated with {dialogue_count} Dialogue events")
-        print(f"[VideoEngine] Clip #{clip_id}: First Dialogue at ASS_time={first_time:.2f}s (relative to clip start)")
-        print(f"[VideoEngine] Clip #{clip_id}: Meta: {meta}")
-
-    # -------------------------------------------------------------------------
-    # STEP 4: Construct ffmpeg filter graph
-    # -------------------------------------------------------------------------
-    escaped_sub = escape_ffmpeg_path(sub_path)
-    fontsdir = escape_ffmpeg_path(str(FONTS_DIR))
-    
-    # Build the filter graph based on layout
     if layout == "split_blur":
-        # 9:16 Vertical Short with Blurred Background & Centered Crisp Foreground
-        # OPTIMIZATION: Blur at 270x480 (low res) then upscale - much faster than blurring 1080x1920
         filter_complex = (
             "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
             "scale=270:480,boxblur=24:6,eq=brightness=-0.18,"
@@ -214,45 +186,21 @@ def render_clip(
             "[0:v]scale=1080:-2[fg];"
             "[bg][fg]overlay=(W-w)/2:(H-h)/2[base]"
         )
-        if has_subtitles:
-            filter_complex += f";[base]subtitles='{escaped_sub}:fontsdir={fontsdir}'[final]"
-            map_out = "[final]"
-        else:
-            map_out = "[base]"
-
+        map_out = "[base]"
     elif layout == "center_crop":
-        # Direct Center 9:16 Vertical Crop
-        base_filter = "scale=-2:1920,crop=1080:1920"
-        if has_subtitles:
-            filter_complex = f"{base_filter},subtitles='{escaped_sub}:fontsdir={fontsdir}'"
-        else:
-            filter_complex = base_filter
+        filter_complex = "scale=-2:1920,crop=1080:1920"
+        map_out = None
+    else:
+        filter_complex = ""
         map_out = None
 
-    else:
-        # Original Aspect Ratio
-        if has_subtitles:
-            filter_complex = f"subtitles='{escaped_sub}:fontsdir={fontsdir}'"
-            map_out = None
-        else:
-            filter_complex = ""
-            map_out = None
-
-    # -------------------------------------------------------------------------
-    # STEP 5: Build ffmpeg command
-    # -------------------------------------------------------------------------
-    # NOTE: We use -ss AFTER -i for accurate seeking when re-encoding.
-    # -ss before -i does stream-copy seeking which may not be accurate for
-    # variable frame rate or non-zero start_time streams.
-    # When captions are present, we always re-encode (no stream-copy).
-    
     ffmpeg_cmd = [
         "ffmpeg",
         "-y",
         "-nostdin",
-        "-i", source_video,    # -i FIRST, then -ss for accurate seeking
-        "-ss", str(start_time), # Seek to clip start (accurate with -i after)
-        "-t", str(duration)
+        "-i", source_video,
+        "-ss", str(start_time),
+        "-t", str(duration),
     ]
 
     if filter_complex:
@@ -269,36 +217,96 @@ def render_clip(
         "-c:a", "aac",
         "-b:a", "160k",
         "-movflags", "+faststart",
-        output_path
+        nocap_path,
     ]
 
-    print(f"[VideoEngine] Rendering clip {output_filename} ({duration:.1f}s)...")
+    print(f"[VideoEngine] Rendering caption-free clip {output_filename} ({duration:.1f}s)...")
     print(f"[VideoEngine] Clip #{clip_id}: Timeline segment [{start_time:.1f}, {end_time:.1f}]s")
     print(f"[VideoEngine] Clip #{clip_id}: {len(reb_words)} rebased words (from {len(words)} source words)")
-    print(f"[VideoEngine] Clip #{clip_id}: First word start: {reb_words[0]['start'] if reb_words else 'NONE'}s, end: {reb_words[-1]['end'] if reb_words else 'NONE'}s")
 
     try:
         subprocess.run(ffmpeg_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
-        # Extract thumbnail
-        extract_thumbnail(output_path, thumb_path, timestamp=min(1.5, duration / 2))
-
-        # KEEP the ASS file until job deletion (never delete immediately)
-
-        return {
-            "success": True,
-            "clip_id": clip_id,
-            "filename": output_filename,
-            "filepath": output_path,
-            "thumbnail": f"/api/clips/thumb/{Path(thumb_path).name}" if os.path.exists(thumb_path) else "",
-            "start": round(start_time, 2),
-            "end": round(end_time, 2),
-            "duration": round(duration, 1),
-            "headline": headline,
-            "download_url": f"/api/clips/download/{output_filename}"
-        }
     except subprocess.CalledProcessError as e:
-        print(f"[VideoEngine] Render error: {e.stderr.decode('utf-8', errors='ignore')}")
-        return {
-            "success": False,
-            "error": "FFmpeg encoding error during clip synthesis."
-        }
+        print(f"[VideoEngine] Render error: {e.stderr.decode('utf-8', errors='ignore')[-2000:]}")
+        return {"success": False, "error": "FFmpeg encoding error during clip synthesis."}
+
+    # -------------------------------------------------------------------------
+    # STEP 3: Captions (transcribe the finished clip; fall back to rebased words)
+    # -------------------------------------------------------------------------
+    if engine_style is None:
+        # Captions explicitly off: the caption-free clip IS the final clip.
+        os.replace(nocap_path, output_path)
+        caption_info = {"source": "off", "style": "none", "events": 0}
+    else:
+        try:
+            import caption_clip as cc
+        except Exception as e:
+            return {"success": False, "error": f"Caption engine unavailable: {e}"}
+
+        tmp_final = str(CLIPS_DIR / f".tmp_{output_filename}")
+        fontsdir = str(FONTS_DIR) if Path(FONTS_DIR).exists() else None
+
+        # Try transcribing the finished captioned clip first (clip-relative onset snapping).
+        ok, msg = cc.caption_video(
+            nocap_path,
+            tmp_final,
+            style=engine_style,
+            niche="creative",
+            words=None,
+            fontsdir=fontsdir,
+            y=0.74,
+        )
+        print(f"[VideoEngine] Clip #{clip_id}: caption engine ({engine_style}) -> {msg}")
+
+        if not ok:
+            # Fall back to the rebased transcript words with low-precision labeling.
+            if not reb_words:
+                return {
+                    "success": False,
+                    "error": "Captions are enabled but this clip has no words to caption.",
+                }
+            # Rebuild the temp file with rebased words.
+            cap_words = [{"w": w["word"], "s": w["start"], "e": w["end"]} for w in reb_words]
+            # Re-run caption_video with the rebased words so it doesn't re-transcribe.
+            ok2, msg2 = cc.caption_video(
+                nocap_path,
+                tmp_final,
+                style=engine_style,
+                niche="creative",
+                words=cap_words,
+                fontsdir=fontsdir,
+                y=0.74,
+            )
+            print(f"[VideoEngine] Clip #{clip_id}: fallback caption engine ({engine_style}) -> {msg2}")
+            if not ok2:
+                try:
+                    os.remove(tmp_final)
+                except OSError:
+                    pass
+                return {
+                    "success": False,
+                    "error": f"Captions failed for this clip: {msg2}",
+                }
+            os.replace(tmp_final, output_path)  # atomic swap
+            caption_info = {"source": "low_precision", "style": engine_style,
+                            "events": len(cap_words)}
+        else:
+            os.replace(tmp_final, output_path)  # atomic swap
+            caption_info = {"source": "whisper", "style": engine_style, "events": None}
+
+    extract_thumbnail(output_path, thumb_path, timestamp=min(1.5, duration / 2))
+
+    return {
+        "success": True,
+        "clip_id": clip_id,
+        "filename": output_filename,
+        "filepath": output_path,
+        "nocap_path": nocap_path,
+        "thumbnail": f"/api/clips/thumb/{Path(thumb_path).name}" if os.path.exists(thumb_path) else "",
+        "start": round(start_time, 2),
+        "end": round(end_time, 2),
+        "duration": round(duration, 1),
+        "headline": headline,
+        "caption_meta": caption_info,
+        "download_url": f"/api/clips/download/{output_filename}",
+    }

@@ -196,17 +196,17 @@
         <div class="setting-group">
           <div class="toggle-row">
             <div class="toggle-info">
-              <p class="toggle-title">Hook text at the start <span style="font-size: 12px; color: #888;">(Coming soon)</span></p>
+              <p class="toggle-title">Hook text at the start</p>
               <p class="toggle-helper">Add a short title in the first seconds</p>
             </div>
             <div class="toggle-switch" id="hook-text-toggle" style="opacity: 0.5; cursor: not-allowed;" title="Coming soon"></div>
           </div>
           <div class="toggle-row">
             <div class="toggle-info">
-              <p class="toggle-title">Tighten pauses and filler words <span style="font-size: 12px; color: #888;">(Coming soon)</span></p>
+              <p class="toggle-title">Tighten pauses and filler words</p>
               <p class="toggle-helper">Remove long silences and filler words</p>
             </div>
-            <div class="toggle-switch active" id="tighten-pauses-toggle" style="opacity: 0.5; cursor: not-allowed;" title="Coming soon"></div>
+            <div class="toggle-switch" id="tighten-pauses-toggle" style="opacity: 0.5; cursor: not-allowed;" title="Disabled until implemented"></div>
           </div>
         </div>
       </div>
@@ -290,23 +290,26 @@
 
 <script>
 document.addEventListener('DOMContentLoaded', function() {
-    // Fetch styles from the FastAPI endpoint
+    // Fetch styles from the FastAPI endpoint and build tiles in the caption-style-grid
     fetch('/api/styles')
         .then(response => response.json())
         .then(data => {
-            const tilesContainer = document.getElementById('style-tiles');
+            const stylesGrid = document.getElementById('caption-style-grid');
+            const footerTiles = document.getElementById('style-tiles');
             if (data && data.styles) {
                 const styles = data.styles;
                 let html = '';
                 
                 Object.keys(styles).forEach(styleId => {
                     const s = styles[styleId];
-                    html += '<div class="style-tile" data-style="' + styleId + '" '
-                    html += 'style="font-family: \'\'' + s.font + '\'\'; '
-                    html += 'font-size: ' + str(s.font_size) + 'px; '
-                    html += 'text-transform: ' + s.case + '; '
-                    html += 'background: ' + s.base_color + '; '
-                    html += 'color: ' + s.base_color + '; '
+                    // Build a real preview with the style's font, size, and color
+                    const previewText = styleId.charAt(0).toUpperCase() + styleId.slice(1);
+                    html += '<div class="caption-style-tile" data-style="' + styleId + '" ';
+                    html += 'style="font-family: \'\'' + s.font + '\'\'; ';
+                    html += 'font-size: ' + s.font_size + 'px; ';
+                    html += 'text-transform: ' + s.case + '; ';
+                    html += 'color: ' + s.base_color + '; ';
+                    html += 'background: ' + s.base_color + '; ';
                     html += 'border: 1px solid #555; '
                     html += 'margin: 5px; '
                     html += 'padding: 8px; '
@@ -314,27 +317,33 @@ document.addEventListener('DOMContentLoaded', function() {
                     html += 'display: inline-block; '
                     html += 'vertical-align: top; '
                     html += 'cursor: pointer;">'
-                    html += styleId + '</div>';
+                    html += previewText + '</div>';
                 });
                 
-                tilesContainer.innerHTML = html;
+                // Build only once — no duplicate tiles
+                stylesGrid.innerHTML = html;
+                footerTiles.innerHTML = '';  // clear "Loading styles from server..."
                 
                 // Add click handlers for style selection
-                document.querySelectorAll('.style-tile').forEach(tile => {
+                document.querySelectorAll('.caption-style-tile').forEach(tile => {
                     tile.addEventListener('click', function() {
                         const selectedStyle = this.getAttribute('data-style');
-                        document.querySelectorAll('.style-tile').forEach(t => t.classList.remove('selected'));
+                        document.querySelectorAll('.caption-style-tile').forEach(t => t.classList.remove('selected'));
                         this.classList.add('selected');
                         console.log('Selected caption style:', selectedStyle);
                     });
                 });
             } else {
-                tilesContainer.innerHTML = 'No styles available';
+                stylesGrid.innerHTML = 'No styles available';
+                footerTiles.innerHTML = 'No styles available';
             }
         })
         .catch(error => {
             console.error('Failed to fetch styles:', error);
-            tilesContainer.innerHTML = 'Error loading styles';
+            const stylesGrid = document.getElementById('caption-style-grid');
+            const footerTiles = document.getElementById('style-tiles');
+            if (stylesGrid) stylesGrid.innerHTML = 'Error loading styles';
+            if (footerTiles) footerTiles.innerHTML = 'Error loading styles';
         });
 });
 </script>    <p><strong>Notice:</strong> Max Clipper is an unofficial tool; users must have rights to the videos they process and follow platform terms of service.</p>

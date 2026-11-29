@@ -988,10 +988,52 @@ def serve_index():
 
 @app.get("/api/styles")
 def get_styles():
-    """Return available caption styles from config."""
-    # Load style definitions from app/styles/caption_styles.py
-    from app.styles.caption_styles import STYLE_DEFINITIONS
-    return {"styles": STYLE_DEFINITIONS}
+    """Return exactly the styles the caption renderer implements: editorial, bold."""
+    renderer_styles = {
+        "editorial": {
+            "font": "Montserrat ExtraBold",
+            "font_name": "Montserrat ExtraBold",
+            "font_size": 140,
+            "case": "uppercase",
+            "base_color": "#FFFFFF",
+            "active_color": "#FF6B6B",
+            "emphasis_color": "#FF6B6B",
+            "animation": "fly-in",
+            "animation_duration_ms": 120,
+            "stroke_color": "#000000",
+            "stroke_width": 2,
+            "shadow_color": "#000000",
+            "shadow_offset": 4,
+            "words_per_group": 3,
+            "position_y_percent": 74,
+            "safe_area": "platform",
+            "highlight_mode": "impact_word",
+            "animation_easing": "ease-out",
+            "renderer": "tools/caption_clip.py"
+        },
+        "bold": {
+            "font": "Montserrat ExtraBold",
+            "font_name": "Montserrat ExtraBold",
+            "font_size": 150,
+            "case": "uppercase",
+            "base_color": "#FFFFFF",
+            "active_color": "#FFFF00",
+            "emphasis_color": "#FFFF00",
+            "animation": "pop-in",
+            "animation_duration_ms": 120,
+            "stroke_color": "#000000",
+            "stroke_width": 10,
+            "shadow_color": "#000000",
+            "shadow_offset": 8,
+            "words_per_group": 1,
+            "position_y_percent": 74,
+            "safe_area": "platform",
+            "highlight_mode": "active_word",
+            "animation_easing": "cubic-bezier(0.12, 0, 0.39, 0)",
+            "renderer": "tools/caption_clip.py"
+        }
+    }
+    return {"styles": renderer_styles}
 
 @app.post("/api/process")
 def process_video_endpoint(req: ProcessRequest, background_tasks: BackgroundTasks):
