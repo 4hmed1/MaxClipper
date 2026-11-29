@@ -204,6 +204,7 @@ def main():
     sub.add_parser("server", help="start Max Clipper (same as running it with no command)")
     sub.add_parser("doctor", help="check your system and dependencies")
     sub.add_parser("update", help="update Max Clipper and yt-dlp")
+    sub.add_parser("verify-sync", help="run sync verification suite on a video")
     sub.add_parser("uninstall", help="remove Max Clipper")
     args = parser.parse_args(argv)
 
@@ -218,6 +219,8 @@ def main():
         run_doctor()
     elif args.command == "update":
         run_update()
+    elif args.command == "verify-sync":
+        run_verify_sync(args.video)
     elif args.command == "uninstall":
         run_uninstall()
     else:

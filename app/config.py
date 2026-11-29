@@ -104,10 +104,8 @@ if not FONTS_DIR.exists():
 # Aliases for backwards compatibility (code that still references the old
 # module-level dirs should still work via the platformdirs versions).
 # ---------------------------------------------------------------------------
-OUTPUTS_DIR = USER_OUTPUTS_DIR
-DOWNLOADS_DIR = USER_DOWNLOADS_DIR
-CLIPS_DIR = USER_CLIP_DIR
-UPLOADS_DIR = USER_UPLOADS_DIR
+# NOTE: Aliases are defined here; the MAXCLIPPER_DATA_DIR override below
+# re-assigns them when the env var is set.
 
 # Ensure all working directories exist
 for directory in [USER_OUTPUTS_DIR, USER_DOWNLOADS_DIR, USER_UPLOADS_DIR]:
@@ -140,3 +138,16 @@ if os.getenv("MAXCLIPPER_DATA_DIR"):
     USER_STATE_DIR = USER_DATA_DIR / "state"
     MAXCLIPPER_DATA_DIR = Path(os.getenv("MAXCLIPPER_DATA_DIR"))
     USER_DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+# Aliases must be assigned AFTER the override so they pick up redirected paths.
+OUTPUTS_DIR = USER_OUTPUTS_DIR
+DOWNLOADS_DIR = USER_DOWNLOADS_DIR
+CLIPS_DIR = USER_CLIP_DIR
+UPLOADS_DIR = USER_UPLOADS_DIR
+
+# Ensure all working directories (including override paths) exist
+for directory in [USER_OUTPUTS_DIR, USER_DOWNLOADS_DIR, USER_UPLOADS_DIR, USER_CLIP_DIR, USER_STATE_DIR]:
+    directory.mkdir(parents=True, exist_ok=True)
+
+# Caption style definitions are defined in app/config/caption_styles.py
+# and registered in app/main.py via the /api/styles endpoint.

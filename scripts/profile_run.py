@@ -250,7 +250,7 @@ def run_profile(video_path: str, words: list, label: str):
     print("\n--- Stage 5: Render ---")
     t1 = time.time()
     try:
-        from app.subtitle_engine import generate_ass_subtitles
+        from app.captions.track import caption_track_from_words as generate_ass_subtitles
         
         ass_path = '/tmp/test_sub.ass'
         with open('/tmp/test_transcript.json') as f:

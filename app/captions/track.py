@@ -22,11 +22,71 @@ CAPTION_CENTER_Y_RATIO = 0.68  # 68% from top for vertical caption position
 
 from dataclasses import dataclass
 from pathlib import Path
+from app.config import FONTS_DIR
+from app.config import FONTS_DIR as _DEFAULT_FONTS_DIR
 from typing import Any, Dict, List, Optional, Tuple
 
 import re
 
+# Unified style definitions from app/styles/caption_styles.py
+from app.styles.caption_styles import STYLE_DEFINITIONS as STYLES
+
+def hex_to_ass(hex_color: str) -> str:
+    """Convert #RRGGBB to ASS &HBBGGRR& format."""
+    hex_color = hex_color.lstrip("#")
+    if len(hex_color) != 6:
+        return "&H00000000&"
+    r, g, b = hex_color[0:2], hex_color[2:4], hex_color[4:6]
+    return f"&H{b.upper()}{g.upper()}{r.upper()}&"
+
+
+def _resolve_font(font_name: str, fonts_dir: Path = FONTS_DIR) -> Path:
+    """Resolve a font name to a Path, searching fonts_dir first, then system paths.
+
+    Returns the Path to the .ttf file. Raises CaptionError if not found.
+    """
+    # Normalize: strip all spaces and hyphens for robust matching
+    normalized_name = font_name.lower().replace(" ", "").replace("-", "")
+
+    # 1. Search in the bundled fonts directory
+    if fonts_dir.exists():
+        for f in fonts_dir.glob("*.ttf"):
+            f_norm = f.name.lower().replace(" ", "").replace("-", "")
+            if normalized_name in f_norm or font_name.lower() in f.name.lower():
+                return f.resolve()
+
+    # 2. Search system font directories (read-only fallback)
+    system_dirs = [
+        Path("/usr/share/fonts/TTF"),
+        Path("/usr/share/fonts/OTF"),
+        Path("/usr/local/share/fonts"),
+        Path.home() / ".local" / "share" / "fonts",
+        Path("/System/Library/Fonts"),
+        Path("/Library/Fonts"),
+    ]
+    for sd in system_dirs:
+        if sd.exists():
+            for f in sd.glob("*.ttf"):
+                f_norm = f.name.lower().replace(" ", "").replace("-", "")
+                if normalized_name in f_norm or font_name.lower() in f.name.lower():
+                    return f.resolve()
+
+    # 3. If not found anywhere, raise CaptionError with fix action
+    raise CaptionError(
+        f"Caption font '{font_name}' not found in bundled fonts directory ({fonts_dir}) "
+        f"or any system font directory. Place the open-license (.ttf/.otf) font file there, "
+        f"or add it to the bundle. No silent fallback to system DejaVu.",
+        error_code=FONT_MISSING,
+        fix_action=(
+            f"Copy a .ttf version of '{font_name}' into {fonts_dir}, "
+            f"or set CAPTION_FONTS_DIR to a directory containing the font, "
+            f"then restart maxclipper."
+        )
+)
+_STYLES = STYLES
+
 from maxclipper.resilience.exceptions import CaptionError, FONT_MISSING
+
 
 # ---------------------------------------------------------------------------
 # Types
@@ -515,7 +575,7 @@ def group_words(
     words: List[Word],
     *,
     words_per_batch: int = 3,
-    pause_threshold: float = 0.35,
+    pause_threshold: float = 0.25,  # 120 ms snapping window (was 0.35 s)
     max_words_per_group: int = 4,
 ) -> List[CaptionGroup]:
     """Group words into caption groups.
@@ -626,7 +686,7 @@ def format_ass_time(seconds: float) -> str:
 # ASS style line: "Style: Name, Fontname, Fontsize, PrimaryColour, ..."
 # We generate a minimal style that the caller provides; this function just
 # returns the style name string.
-DEFAULT_STYLE_NAME = "KineticViral"
+DEFAULT_STYLE_NAME = "bold_pop"
 
 
 def generate_ass_events(
@@ -671,9 +731,30 @@ def generate_ass_events(
         Complete ASS content string ready to be written to file.
     """
 
-    style = STYLES.get(style_name, STYLES["vibrant_gold"])
+    # Look up style from unified definitions
+    style = STYLES.get(style_name)
+    if not style:
+        raise ValueError(f"Unknown caption style: {style_name}")
 
-    # Build the ASS header
+    # Map new-style definitions to ASS format
+    s = style
+    # New style keys: font, font_name, font_size, base_color, active_color, emphasis_color,
+    #                animation, case, stroke_color, stroke_width, shadow_color, shadow_offset
+    font_name = s.get("font_name", s.get("font", "Montserrat ExtraBold"))
+    font_size_pts = int(s.get("font_size", 96))
+    # Clamp font size to 5-7% of PlayResY (1920) = 96-134 px
+    playres_y = 1920
+    font_size_pts = max(64, min(font_size_pts, int(playres_y * 0.07)))
+    primary_color = hex_to_ass(s.get("base_color", "#FFFFFF"))       # base -> primary
+    highlight_color = hex_to_ass(s.get("active_color", "#00FFFF"))   # active -> highlight
+    outline_color = hex_to_ass(s.get("stroke_color", "#000000"))     # stroke -> outline
+    shadow_color_ass = hex_to_ass(s.get("shadow_color", "#000000"))  # shadow_color -> shadow
+    back_color = "&H00000000&"                                       # default transparent back
+    bold = -1 if s.get("case") == "uppercase" else 0                 # uppercase -> bold
+    outline_width = int(s.get("stroke_width", 4))
+    shadow_offset = int(s.get("shadow_offset", 2))
+
+    # Initialize ASS lines list (was previously defined earlier in function)
     ass_lines: List[str] = [
         "[Script Info]",
         "ScriptType: v4.00+",
@@ -685,20 +766,10 @@ def generate_ass_events(
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
     ]
 
-    # Add the kinetic style
-    s = style
-    primary = s["primary_color"]
-    highlight = s["highlight_color"]
-    outline = s["outline_color"]
-    back = s["back_color"]
-    bold = s["bold"]
-    outline_w = s["outline"]
-    shadow = s["shadow"]
-
     style_line = (
-        f"Style: {DEFAULT_STYLE_NAME},{s['font_name']},{s['font_size'] * 2.3},"
-        f"{primary},&H000000FF&,{outline},{back},{bold},0,0,0,"
-        f"100,100,1,0,1,{outline_w},{shadow * 2},5,50,50,120,1"
+        f"Style: {style_name},{font_name},{font_size_pts},"
+        f"{primary_color},&H000000FF&,{outline_color},{back_color},{bold},0,0,0,"
+        f"100,100,1,0,1,{outline_width},{shadow_offset * 2},5,50,50,120,1"
     )
     ass_lines.append(style_line)
     ass_lines.append("")
@@ -735,8 +806,8 @@ def generate_ass_events(
             # NOTE: in Python f-strings, \\ → \ (single backslash in output),
             # which is what ASS expects. DO NOT use \\\\ (that produces \\).
             phrase_parts.append(
-                f"{{\\k{centis}\\fscx118\\fscy118\\c{highlight}}}{w_text}"
-                f"{{\\fscx100\\fscy100\\c{primary}}}"
+                f"{{\\k{centis}\\fscx118\\fscy118\\c{highlight_color}}}{w_text}"
+                f"{{\\fscx100\\fscy100\\c{primary_color}}}"
             )
 
         text_line = " ".join(phrase_parts)
@@ -749,7 +820,7 @@ def generate_ass_events(
         # Layer 0, no name, the computed times
         dialog = (
             f"Dialogue: 0,{format_ass_time(ev_start)},{format_ass_time(ev_end)},"
-            f"{DEFAULT_STYLE_NAME},,0,0,0,,{{\\pos(540, 1305)}}{text_line}"
+            f"{style_name},,0,0,0,,{{\\pos(540, 1305)}}{text_line}"
         )
         ass_lines.append(dialog)
 
@@ -768,7 +839,7 @@ def caption_track_from_json3(
     clip_end: float = 1.0,
     style_name: str = "vibrant_gold",
     words_per_batch: int = 3,
-    pause_threshold: float = 0.35,
+    pause_threshold: float = 0.25,  # 120 ms snapping window (was 0.35 s)
     max_words_per_group: int = 4,
     mask_profanity: bool = True,
     censor_mode: str = "OFF",
@@ -924,7 +995,7 @@ def caption_track_from_words(
     clip_end: float = 1.0,
     style_name: str = "vibrant_gold",
     words_per_batch: int = 3,
-    pause_threshold: float = 0.35,
+    pause_threshold: float = 0.25,  # 120 ms snapping window (was 0.35 s)
     max_words_per_group: int = 4,
     mask_profanity: bool = True,
     censor_mode: str = "OFF",
@@ -1019,165 +1090,299 @@ def caption_track_from_words(
 
 
 # ---------------------------------------------------------------------------
+# CaptionKit dual-font 2-line styling module
+# ---------------------------------------------------------------------------
+
+def split_group_for_dual_font(
+    group: CaptionGroup,
+    *,
+    font_name_primary: str = "Montserrat ExtraBold",
+    font_name_accent: str = "Archivo Black",
+    font_size_primary: int = 96,
+    font_size_accent: int = 64,
+    uppercase: bool = False,
+) -> Dict[str, any]:
+    """Split a CaptionGroup into top/bottom lines for dual-font styling.
+
+    The split point is at the midpoint of the group's words.
+    Top line (lead-in): words[:mid_point] at reduced scale
+    Bottom line (impact): words[mid_point:] at 100% bold
+
+    Args:
+        group: The CaptionGroup to split.
+        font_name_primary: Font family for primary/lead-in line.
+        font_name_accent: Font family for accent/impact line.
+        font_size_primary: Font size for primary line (clamped to 5-7% PlayResY).
+        font_size_accent: Font size for accent line (30-50% of primary).
+        uppercase: If True, force all text to uppercase.
+
+    Returns:
+        Dict with keys:
+        - 'top_text': ASS-formatted top line text
+        - 'bottom_text': ASS-formatted bottom line text
+        - 'primary_size': Effective primary font size in pixels
+        - 'accent_size': Effective accent font size in pixels
+        - 'primary_color': ASS primary color (&HBBGGRR& format)
+        - 'accent_color': ASS accent/highlight color (&HBBGGRR& format)
+    """
+    from app.styles.caption_styles import STYLE_DEFINITIONS
+
+    # Get style definition for colors
+    style_name = getattr(group, 'style_name', 'bold_pop')
+    style = STYLE_DEFINITIONS.get(style_name, STYLE_DEFINITIONS['bold_pop'])
+
+    # Compute effective font sizes after clamping
+    playres_y = 1920
+    primary_size_px = max(64, min(font_size_primary, int(playres_y * 0.07)))
+    # Font size for accent = 30-50% of primary
+    accent_size_px = max(32, int(primary_size_px * 0.4))
+
+    # Get colors from style
+    primary_color = hex_color_to_ass(style.get("base_color", "#FFFFFF"))
+    highlight_color = hex_color_to_ass(style.get("active_color", "#00FFFF"))
+
+    # Split words at midpoint
+    n_words = len(group.words)
+    mid_point = n_words // 2  # first half goes to top, second to bottom
+
+    top_words = group.words[:mid_point]
+    bottom_words = group.words[mid_point:]
+
+    # Build top line text with karaoke tags
+    top_parts: List[str] = []
+    for w in top_words:
+        w_dur = max(0.05, w.end - w.start)
+        centis = int(round(w_dur * 100))
+        w_text = w.word
+        if uppercase:
+            w_text = w_text.upper()
+        # Top line: smaller scale (50%), karaoke \\k tag
+        top_parts.append(
+            f"{{\\\\k{centis}\\\\fscx50\\\\fscy50\\\\c{highlight_color}}}{w_text}"
+        )
+
+    # Build bottom line text with karaoke tags
+    bottom_parts: List[str] = []
+    for w in bottom_words:
+        w_dur = max(0.05, w.end - w.start)
+        centis = int(round(w_dur * 100))
+        w_text = w.word
+        if uppercase:
+            w_text = w_text.upper()
+        # Bottom line: 100% scale, karaoke \\k tag
+        bottom_parts.append(
+            f"{{\\\\k{centis}\\\\fscx100\\\\fscy100\\\\c{highlight_color}}}{w_text}"
+        )
+
+    top_text = " ".join(top_parts)
+    bottom_text = " ".join(bottom_parts)
+
+    return {
+        "top_text": top_text,
+        "bottom_text": bottom_text,
+        "primary_size": primary_size_px,
+        "accent_size": accent_size_px,
+        "primary_color": primary_color,
+        "accent_color": highlight_color,
+    }
+
+
+def generate_dual_font_ass_from_group(
+    group: CaptionGroup,
+    *,
+    style_name: str = "bold_pop",
+    font_name_primary: str = "Montserrat ExtraBold",
+    font_name_accent: str = "Archivo Black",
+    uppercase: bool = False,
+) -> str:
+    """Generate ASS dialogue text for a single group with dual-font 2-line styling.
+
+    Uses the aesthetic render pipeline with difference blend composite.
+
+    Args:
+        group: The CaptionGroup to generate ASS for.
+        style_name: Caption style preset name (for color lookup).
+        font_name_primary: Font family for primary/lead-in line.
+        font_name_accent: Font family for accent/impact line.
+        uppercase: If True, force all text to uppercase.
+
+    Returns:
+        ASS formatted text line for this group with \\N line break
+        separating top and bottom font lines.
+    """
+    from app.styles.caption_styles import STYLE_DEFINITIONS
+
+    # Split into top/bottom lines
+    split_result = split_group_for_dual_font(
+        group,
+        font_name_primary=font_name_primary,
+        font_name_accent=font_name_accent,
+        uppercase=uppercase,
+    )
+
+    # Position: top line at 35% from top, bottom line at 55% from top
+    # The \\N creates a new line within the ASS dialogue text
+    result = f"{{\\\\pos(540, 672)}}{{\\\\f1}}{split_result['top_text']}\\\\N{split_result['bottom_text']}"
+
+    return result
+
+
+def generate_ass_events_dual_font(
+    groups: List[CaptionGroup],
+    *,
+    style_name: str = "bold_pop",
+    clip_start: float = 0.0,
+    clip_end: float = 1.0,
+    margin_v: int = 420,
+    font_name_primary: str = "Montserrat ExtraBold",
+    font_name_accent: str = "Archivo Black",
+    uppercase: bool = False,
+) -> str:
+    """Generate full ASS content with dual-font 2-line styling for all groups.
+
+    This is the core of the aesthetic render pipeline:
+    - ONE dialogue event per group
+    - Dual-font 2-line styling with \\N line break
+    - Karaoke \\k tags inside each line
+    - Primary font (lead-in) at 30-50% scale
+    - Accent font (impact) at 100% bold
+    - Colors from style definition in &HBBGGRR ASS format
+    - Positioned for 1920x1080 vertical video (PlayResY=1920)
+
+    Cinematic compositing:
+    - blend=all_mode=difference applied in ffmpeg after ASS burn-in
+
+    Args:
+        groups: List[CaptionGroup] from group_words() — already timed and clean.
+        style_name: Name of the style preset from STYLES dict.
+        clip_start: Offset to subtract from all times.
+        clip_end: Clip end for bounds clamping.
+        margin_v: Bottom margin (px) for safe zone on 1080p.
+        font_name_primary: Primary font family for top/lead-in line.
+        font_name_accent: Accent font family for bottom/impact line.
+        uppercase: If True, force all text to uppercase.
+
+    Returns:
+        Complete ASS content string ready to be written to file.
+    """
+    from app.styles.caption_styles import STYLE_DEFINITIONS
+
+    # Look up style from unified definitions
+    style = STYLE_DEFINITIONS.get(style_name)
+    if not style:
+        raise ValueError(f"Unknown caption style: {style_name}")
+
+    # Map style definition keys
+    s = style
+    font_name_primary = s.get("font_name", s.get("font", font_name_primary))
+    font_size_primary = int(s.get("font_size", 96))
+    # Clamp font size to 5-7% of PlayResY (1920) = 96-134 px
+    playres_y = 1920
+    font_size_pts = max(64, min(font_size_primary, int(playres_y * 0.07)))
+    # Font size for accent = 30-50% of primary
+    font_size_accent = max(32, int(font_size_pts * 0.4))
+
+    primary_color = hex_color_to_ass(s.get("base_color", "#FFFFFF"))
+    highlight_color = hex_color_to_ass(s.get("active_color", "#00FFFF"))
+    outline_color = hex_color_to_ass(s.get("stroke_color", "#000000"))
+    shadow_color_ass = hex_color_to_ass(s.get("shadow_color", "#000000"))
+    back_color = "&H00000000&"
+    bold = -1 if s.get("case") == "uppercase" else 0
+    outline_width = int(s.get("stroke_width", 4))
+    shadow_offset = int(s.get("shadow_offset", 2))
+
+    # Compute effective font sizes
+    primary_size_px = font_size_pts
+    accent_size_px = font_size_accent
+
+    # Initialize ASS lines list
+    ass_lines: List[str] = [
+        "[Script Info]",
+        "ScriptType: v4.00+",
+        "PlayResX: 1080",
+        "PlayResY: 1920",
+        "ScaledBorderAndShadow: yes",
+        "",
+        "[V4+ Styles]",
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+    ]
+
+    style_line = (
+        f"Style: {style_name},{font_name_primary},{primary_size_px},"
+        f"{primary_color},&H000000FF&,{outline_color},{back_color},{bold},0,0,0,"
+        f"100,100,1,0,1,{outline_width},{shadow_offset * 2},5,50,50,120,1"
+    )
+    ass_lines.append(style_line)
+    ass_lines.append("")
+
+    # Add events (ONE per group with 2-line dual-font stacking)
+    ass_lines.append("[Events]")
+    ass_lines.append("Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text")
+
+    for g in groups:
+        # Compute times relative to clip start
+        ev_start = max(0.0, g.start - clip_start)
+        ev_end = max(g.end - clip_start, ev_start + 0.1)
+
+        # Generate dual-font ASS text for this group
+        dialog_text = generate_dual_font_ass_from_group(
+            g,
+            style_name=style_name,
+            font_name_primary=font_name_primary,
+            font_name_accent=font_name_accent,
+            uppercase=uppercase,
+        )
+
+        # ASS dialogue line
+        dialog = (
+            f"Dialogue: 0,{format_ass_time(ev_start)},{format_ass_time(ev_end)},"
+            f"{style_name},,0,0,0,{{\\pos(540, 672)}}{dialog_text}"
+        )
+        ass_lines.append(dialog)
+
+    full_ass = "\n".join(ass_lines) + "\n"
+    return full_ass
+
+
+def generate_ass_from_words_dual_font(
+    words: List[Word],
+    *,
+    style_name: str = "bold_pop",
+    font_name_primary: str = "Montserrat ExtraBold",
+    font_name_accent: str = "Archivo Black",
+    uppercase: bool = False,
+) -> str:
+    """Generate ASS events from a flat word list with dual-font 2-line styling.
+
+    Uses default grouping (3 words per batch, 0.25s pause threshold) internally.
+
+    Args:
+        words: List[Word] — cleaned, timed word objects.
+        style_name: Caption style preset name.
+        font_name_primary: Primary font family.
+        font_name_accent: Accent font family for bottom line.
+        uppercase: Force uppercase text.
+
+    Returns:
+        ASS content string with dual-font 2-line styling.
+    """
+    from .track import group_words, make_monotonic
+
+    words = make_monotonic(words)
+    groups = group_words(words, words_per_batch=3, pause_threshold=0.25,
+                         max_words_per_group=4)
+
+    # Then generate ASS with dual-font styling
+    return generate_ass_events_dual_font(groups, style_name=style_name,
+                                         font_name_primary=font_name_primary,
+                                         font_name_accent=font_name_accent,
+                                         uppercase=uppercase)
+
+
+# ---------------------------------------------------------------------------
 # Style presets (BGR hex format: &H00BBGGRR&)
 # ---------------------------------------------------------------------------
 
-_STYLES = {
-    "vibrant_gold": {
-        "font_name": "Montserrat ExtraBold",
-        "font_size": 28,
-        "primary_color": "&H00FFFFFF&",    # Crisp White inactive
-        "highlight_color": "&H0022E6FF&",  # Electric Vibrant Gold/Yellow
-        "outline_color": "&H00000000&",    # Deep Pure Black Outline
-        "back_color": "&H80000000&",       # Soft Shadow
-        "bold": -1,
-        "outline": 5,
-        "shadow": 2,
-        "uppercase": True
-    },
-    "neon_green": {
-        "font_name": "Montserrat ExtraBold",
-        "font_size": 30,
-        "primary_color": "&H00FFFFFF&",
-        "highlight_color": "&H0033FF55&",  # Intense Neon Cyber Green
-        "outline_color": "&H00000000&",
-        "back_color": "&H90000000&",
-        "bold": -1,
-        "outline": 6,
-        "shadow": 3,
-        "uppercase": True
-    },
-    "cyber_cyan": {
-        "font_name": "Inter",
-        "font_size": 28,
-        "primary_color": "&H00F0F0F0&",
-        "highlight_color": "&H00FFF000&",  # Electric Neon Cyan
-        "outline_color": "&H00000000&",
-        "back_color": "&H70000000&",
-        "bold": -1,
-        "outline": 5,
-        "shadow": 2,
-        "uppercase": False
-    },
-    "minimal": {
-        "font_name": "Montserrat ExtraBold",
-        "font_size": 96,
-        "primary_color": "&H00FFFFFF&",
-        "highlight_color": "&H00A0A0FF&",
-        "outline_color": "&H00202020&",
-        "back_color": "&H60000000&",
-        "bold": 0,
-        "outline": 3,
-        "shadow": 1,
-        "uppercase": False
-    },
-}
-
-# Make STYLES an alias for _STYLES (so both import styles work)
-STYLES = _STYLES
 
 
-# Ensure the _STYLES dict is the one referenced throughout the module
-# by re-assigning any internal references after the dict creation.
-# (All internal code uses _STYLES or STYLES interchangeably; this just
-# guarantees the names are resolvable.)
 
-# ---------------------------------------------------------------------------
-# Font resolution: bundled open-license fonts with system fallbacks
-# ---------------------------------------------------------------------------
-
-from app.config import FONTS_DIR as _DEFAULT_FONTS_DIR
-
-
-def _resolve_font(font_name: str, fonts_dir: Path = _DEFAULT_FONTS_DIR) -> Path:
-    """Resolve a font name to a Path, searching fonts_dir first, then system paths.
-
-    Returns the Path to the .ttf file. Raises CaptionError if not found.
-    """
-    # Normalize: strip all spaces and hyphens for robust matching
-    normalized_name = font_name.lower().replace(" ", "").replace("-", "")
-
-    # 1. Search in the bundled fonts directory
-    if fonts_dir.exists():
-        for f in fonts_dir.glob("*.ttf"):
-            f_norm = f.name.lower().replace(" ", "").replace("-", "")
-            if normalized_name in f_norm or font_name.lower() in f.name.lower():
-                return f.resolve()
-
-    # 2. Search system font directories (read-only fallback)
-    system_dirs = [
-        Path("/usr/share/fonts/TTF"),
-        Path("/usr/share/fonts/OTF"),
-        Path("/usr/local/share/fonts"),
-        Path.home() / ".local" / "share" / "fonts",
-        Path("/System/Library/Fonts"),
-        Path("/Library/Fonts"),
-    ]
-    for sd in system_dirs:
-        if sd.exists():
-            for f in sd.glob("*.ttf"):
-                f_norm = f.name.lower().replace(" ", "").replace("-", "")
-                if normalized_name in f_norm or font_name.lower() in f.name.lower():
-                    return f.resolve()
-
-    # 3. If not found anywhere, raise CaptionError with fix action
-    raise CaptionError(
-        f"Caption font '{font_name}' not found in bundled fonts directory ({fonts_dir}) "
-        f"or any system font directory. Place the open-license (.ttf/.otf) font file there, "
-        f"or add it to the bundle. No silent fallback to system DejaVu.",
-        error_code=FONT_MISSING,
-        fix_action=(
-            f"Copy a .ttf version of '{font_name}' into {fonts_dir}, "
-            f"or set CAPTION_FONTS_DIR to a directory containing the font, "
-            f"then restart maxclipper."
-        ),
-    )
-
-# Export symbols
-
-def _is_valid_font(path: Path) -> bool:
-    """Check that a font file has a valid OpenType signature and is larger than 30 KB."""
-    try:
-        data = path.read_bytes()
-        if len(data) <= 30 * 1024:  # must be > 30 KB
-            return False
-        # Valid OpenType/SFNT signatures
-        valid = {b"\x00\x01\x00\x00", b"OTTO", b"ttcf", b"true"}
-        if data[:4] not in valid:
-            return False
-        return True
-    except Exception:
-        return False
-
-
-def _verify_fonts_at_startup() -> None:
-    """Verify that all style fonts can be resolved at module import time.
-
-    This fails fast if any bundled font is missing or invalid, preventing silent
-    DejaVu fallback which produces a cheap-looking output.
-    """
-    import logging
-    from pathlib import Path
-    logger = logging.getLogger(__name__)
-    fonts_dir = Path(_DEFAULT_FONTS_DIR).resolve()
-    for style_name, style in _STYLES.items():
-        try:
-            font_path = _resolve_font(style["font_name"])
-            if not _is_valid_font(font_path):
-                raise CaptionError(
-                    f"Font for style '{style_name}' is not a valid OpenType font "
-                    f"({font_path.name}): must have valid signature and be >30 KB.",
-                    error_code=FONT_MISSING,
-                    fix_action=(
-                        f"Replace {font_path.name} with a valid .ttf/.otf font file "
-                        f"> 30 KB with a valid OpenType signature, "
-                        f"or place it in {fonts_dir}."
-                    ),
-                )
-            logger.info(f"Font resolved and valid: {style_name} -> {font_path.name}")
-        except CaptionError as e:
-            logger.error(f"STARTUP FAIL: {e.message}")
-            # Re-raise so the app won't start with missing/invalid fonts
-            raise
-
-_VERIFY_FONTS_AT_STARTUP = _verify_fonts_at_startup()

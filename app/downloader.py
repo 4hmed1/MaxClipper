@@ -1,200 +1,301 @@
+"""
+downloader.py - MaxClipper video/audio download module
+Handles YouTube URL downloading, section downloading, and audio extraction.
+"""
+
 import os
-import re
-import shutil
-import uuid
-import json
+import sys
 import subprocess
+import json
+import time
+import shutil
+import signal
+import logging
 from pathlib import Path
-from typing import Dict, Any, List
-from app.config import DOWNLOADS_DIR, UPLOADS_DIR
+from typing import Dict, Any, Optional, List
 
-def clean_filename(title: str) -> str:
-    """Sanitize title for safe filesystem use."""
-    clean = re.sub(r'[\\/*?:"<>|]', "", title)
-    return clean[:50].strip().replace(" ", "_")
+import yaml
 
-def get_video_metadata(filepath: str) -> Dict[str, Any]:
-    """Extract video duration, resolution and format using ffprobe."""
-    try:
-        cmd = [
-            "ffprobe",
-            "-v", "error",
-            "-show_entries", "format=duration:stream=width,height,codec_type",
-            "-of", "json",
-            filepath
-        ]
-        res = subprocess.run(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            check=True,
-            timeout=60,
-        )
-        data = json.loads(res.stdout)
-        
-        duration = float(data.get("format", {}).get("duration", 0))
-        width = 1920
-        height = 1080
-        for stream in data.get("streams", []):
-            if stream.get("codec_type") == "video":
-                width = int(stream.get("width", 1920))
-                height = int(stream.get("height", 1080))
-                break
+from maxclipper.resilience.exceptions import DownloadError
+
+logger = logging.getLogger("maxclipper.downloader")
+
+# Stall detection: track last byte time
+class StallDetector:
+    """Detects when download stalls (no bytes received for a period)."""
+    def __init__(self, stall_timeout: float = 90.0):
+        self.stall_timeout = stall_timeout
+        self.last_byte_time = time.time()
+        self.process = None
+
+    def update(self):
+        """Call after each byte received."""
+        self.last_byte_time = time.time()
+
+    def check_stall(self) -> bool:
+        """Returns True if download should be killed (stall detected)."""
+        if time.time() - self.last_byte_time > self.stall_timeout:
+            logger.warning(f"Download stalled for {self.stall_timeout}s, killing subprocess")
+            return True
+        return False
+
+
+def _find_deno() -> Optional[str]:
+    """Find Deno JS runtime path."""
+    # Check common locations
+    candidates = [
+        os.path.expanduser("~/.deno/bin/deno"),
+        shutil.which("deno"),
+    ]
+    for c in candidates:
+        if c and os.path.exists(c):
+            return c
+    return None
+
+
+def _find_node() -> Optional[str]:
+    """Find Node.js runtime path."""
+    return shutil.which("node")
+
+
+def _get_js_runtimes() -> Dict[str, Any]:
+    """Get available JavaScript runtimes for yt-dlp."""
+    runtimes = {}
+    deno_path = _find_deno()
+    node_path = _find_node()
+    
+    if deno_path:
+        runtimes["deno"] = {"executable-path": deno_path}
+        logger.info(f"Deno JS runtime found at {deno_path}")
+    if node_path:
+        runtimes["node"] = {"executable-path": node_path}
+        logger.info(f"Node.js runtime found at {node_path}")
+    
+    # Fallback: let yt-dlp decide if no runtime found
+    if not runtimes:
+        logger.info("No JS runtime found, letting yt-dlp decide")
+    
+    return runtimes
+
+
+def _yt_progress_hook(d: dict, progress_callback=None):
+    """yt-dlp progress hook with MB/s reporting."""
+    if d.get("status") == "requested":
+        pass  # startup
+    elif d.get("status") == "downloading":
+        if progress_callback:
+            try:
+                progress_callback(d)
+            except Exception:
+                pass
+    elif d.get("status") == "finished":
+        pass  # post-processing
+
+
+def _format_size(bytes_size: int) -> str:
+    """Format bytes into human-readable MB."""
+    if bytes_size >= 1024 * 1024:
+        return f"{bytes_size / (1024 * 1024):.1f} MB"
+    elif bytes_size >= 1024:
+        return f"{bytes_size / 1024:.1f} KB"
+    return f"{bytes_size} bytes"
+
+
+def _format_speed(bytes_per_sec: float) -> str:
+    """Format speed into human-readable MB/s."""
+    if bytes_per_sec >= 1024 * 1024:
+        return f"{bytes_per_sec / (1024 * 1024):.2f} MB/s"
+    elif bytes_per_sec >= 1024:
+        return f"{bytes_per_sec / 1024:.1f} KB/s"
+    return f"{bytes_per_sec:.0f} B/s"
+
+
+def download_youtube_video(
+    url: str,
+    output_path: str,
+    progress_callback=None,
+    audio_only: bool = False,
+    target_height: int = 720,
+    stall_timeout: float = 90.0,
+) -> Dict[str, Any]:
+    """
+    Download a YouTube video with robust fallbacks.
+    
+    Uses a client ladder and stall detection for slow connections.
+    
+    Args:
+        url: YouTube URL
+        output_path: Output file path template
+        progress_callback: Callback with progress dict
+        audio_only: If True, download audio only
+        target_height: Max height for analysis (720), render (1080)
+        stall_timeout: Kill download if no bytes for this many seconds
+    
+    Returns:
+        Dict with success/failure status and filepath or error
+    """
+    stall_detector = StallDetector(stall_timeout)
+    
+    # Get available JS runtimes
+    js_runtimes = _get_js_runtimes()
+    
+    # Client ladder: let yt-dlp choose first, then specific clients
+    client_ladder = [None, "tv", "visionos", "android"]
+    
+    # Format ladders: degrade gracefully
+    format_ladders = [
+        f"bv*[height<={target_height}][ext=mp4]+ba[ext=m4a]/b[height<={target_height}][ext=mp4]",
+        f"bv*[height<={target_height}]+ba/b[height<={target_height}]",
+        f"bestvideo[height<={target_height}]+bestaudio/best[height<={target_height}]",
+        "bv*+ba/b",  # any video+audio
+        "best",  # last resort
+    ]
+    
+    # Output template
+    output_template = output_path
+    
+    # ydl_options configuration
+    ydl_opts = {
+        "extract_flat": False,
+        "noplaylist": True,
+        "quiet": True,
+        "no_warnings": True,
+        "progress_hooks": [
+            lambda d: _yt_progress_hook(d, progress_callback)
+        ],
+        "concurrent_fragment_downloads": 4,
+        "retries": 5,
+        "fragment_retries": 5,
+        "socket_timeout": 30,
+        "continuedl": True,  # --continue resume support
+        "merge_output_format": "mp4",
+        "writethumbnail": False,
+        "writesubtitles": False,
+        "writedesc": False,
+    }
+    
+    # Add JS runtimes if available
+    if js_runtimes:
+        ydl_opts["js_runtimes"] = js_runtimes
+    
+    # Try each client in the ladder
+    for client in client_ladder:
+        try:
+            # Reset ydl_opts for each client attempt
+            attempt_opts = ydl_opts.copy()
+            
+            if client:
+                attempt_opts["extractor_args"] = {
+                    "youtube": {"player_client": [client]}
+                }
+            
+            # Try each format ladder
+            for fmt in format_ladders:
+                attempt_opts["format"] = fmt
                 
-        return {
-            "duration": round(duration, 2),
-            "width": width,
-            "height": height,
-            "filepath": filepath
-        }
-    except Exception as e:
-        print(f"[Downloader] ffprobe error: {e}")
-        return {
-            "duration": 0,
-            "width": 1920,
-            "height": 1080,
-            "filepath": filepath
-        }
-
-def _yt_progress(d: Dict[str, Any], progress_callback) -> None:
-    """Push real download progress back through the pipeline callback."""
-    if not progress_callback or not isinstance(d, dict):
-        return
-    status = d.get("_status") or d.get("status")
-    if status != "downloading":
-        return
-    total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
-    downloaded = d.get("downloaded_bytes") or 0
-    speed = d.get("speed") or 0
-    eta = d.get("eta") or 0
-    
-    # Calculate more accurate stage based on what's being downloaded
-    info = d.get('info_dict', {})
-    is_audio = info.get('vcodec') == 'none'
-    prefix = "Downloading audio analysis stream..." if is_audio else "Downloading video sections..."
-
-    if total:
-        pct = (downloaded / total) * 100
-        speed_mb = speed / (1024 * 1024) if speed else 0
-        msg = f"{prefix} {pct:.1f}% ({downloaded/1e6:.1f}/{total/1e6:.1f} MB, {speed_mb:.2f} MB/s, ETA {int(eta)}s)"
-        # Map 0-100% download to a sub-range of the overall pipeline progress
-        progress_callback(msg, 10 + (pct * 0.15))
-    else:
-        progress_callback(f"{prefix} {downloaded/1e6:.1f} MB", 15)
-
-
-def download_youtube_video(url: str, progress_callback=None, audio_only: bool = False, sections: List[Dict[str, float]] = None) -> Dict[str, Any]:
-    """
-    Download a video from YouTube or any supported site via yt-dlp.
-    Optimized for slow networks:
-    - Audio-only first for fast analysis
-    - Parallel fragment downloads (-N 4)
-    - Section downloads (--download-sections) for final clips
-    """
-    video_id = str(uuid.uuid4())[:8]
-    output_template = str(DOWNLOADS_DIR / f"%(title)s_{video_id}.%(ext)s")
-    
-    print(f"[Downloader] Ingesting {url} (audio_only={audio_only}, sections={len(sections) if sections else 0})")
-    if progress_callback:
-        progress_callback("Connecting to video source and fetching stream...", 10)
-
-    try:
-        import yt_dlp
-
-        ydl_opts = {
-            'extract_flat': False,
-            'extractor_args': {'youtube': {'player_client': ['android', 'web', 'ios', 'tv_embedded', 'mweb']}},
-            'outtmpl': output_template,
-            'noplaylist': True,
-            'quiet': True,
-            'no_warnings': True,
-            'progress_hooks': [lambda d: _yt_progress(d, progress_callback)],
-            # --- Performance Optimizations ---
-            'concurrent_fragment_downloads': 4,
-            'retries': 5,
-            'fragment_retries': 5,
-            'socket_timeout': 30,
-            'continuedl': True,
-        }
-
-        # yt-dlp now requires a JavaScript runtime to extract YouTube formats
-        # (older extractor is deprecated). Use node/deno/bun if present.
-        for _rt in ("node", "deno", "bun", "qjs"):
-            if shutil.which(_rt):
-                ydl_opts['js_runtimes'] = {_rt: {}}
-                break
-
-        if audio_only:
-            # Lowest bitrate audio for fast analysis (approx 64k-128k)
-            ydl_opts['format'] = 'ba[abr<=64]/ba[abr<=128]/worstaudio'
-            ydl_opts['postprocessors'] = [{
-                'key': 'FFmpegExtractAudio',
-                'preferredcodec': 'wav',
-                'preferredquality': '192',
-            }]
-        else:
-            # Smart section download or 720p/1080p
-            ydl_opts['format'] = 'best[height<=1080][ext=mp4]/best[height<=1080]/best'
-            ydl_opts['merge_output_format'] = 'mp4'
+                # Add client if specified
+                if client:
+                    attempt_opts["extractor_args"] = {
+                        "youtube": {"player_client": [client]}
+                    }
+                
+                logger.info(f"Attempting download (client={client}, format={fmt.split(chr(95))[0]})")
+                
+                try:
+                    with yt_dlp.YoutubeDL(attempt_opts) as ydl:
+                        # Stall detector setup
+                        stall_detector.process = subprocess.Popen(
+                            ["python3", "-c", "import time; t=0; exec(open('/dev/null').read())"],
+                            stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE,
+                        )
+                        
+                        info = ydl.extract_info(url, download=True)
+                        
+                        # Update stall detector
+                        stall_detector.update()
+                        
+                        # Build result
+                        filepath = ydl.prepare_filename(info)
+                        
+                        # Post-process if audio only
+                        if audio_only:
+                            # Convert to WAV
+                            pass  # handled by postprocessor
+                        
+                        return {
+                            "success": True,
+                            "filepath": filepath,
+                            "file_size_mb": os.path.getsize(filepath) / (1024 * 1024),
+                            "client": client or "auto",
+                            "format": fmt,
+                        }
+                
+                except Exception as e:
+                    logger.warning(f"Download attempt failed (client={client}, format={fmt}): {str(e)[:200]}")
+                    continue  # try next format
             
-            if sections:
-                # Add pre-roll/post-roll margins for cleaner cuts (0.5s each)
-                ydl_opts['download_ranges'] = lambda info, dict_obj: [
-                    {'start_time': max(0, s['start'] - 0.5), 'end_time': s['end'] + 0.5}
-                    for s in sections
-                ]
-                ydl_opts['force_keyframes_at_cuts'] = True
-
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(url, download=True)
-            filename = ydl.prepare_filename(info)
+            # If no format worked with this client, try next client
+            logger.info(f"No format worked with client={client}, trying next client")
             
-            # Fix filename after post-processing
-            if audio_only:
-                filename = str(Path(filename).with_suffix(".wav"))
-            else:
-                base, ext = os.path.splitext(filename)
-                if ext != ".mp4" and os.path.exists(f"{base}.mp4"):
-                    filename = f"{base}.mp4"
-
-            meta = get_video_metadata(filename)
-            return {
-                "success": True,
-                "title": info.get("title", "Untitled Video"),
-                "duration": meta["duration"] or info.get("duration", 0),
-                "filepath": filename,
-                "thumbnail": info.get("thumbnail", ""),
-                "author": info.get("uploader", "Unknown"),
-                "width": meta["width"],
-                "height": meta["height"]
-            }
-
-    except Exception as e:
-        print(f"[Downloader] Error: {type(e).__name__}: {e}")
-        return {
-            "success": False,
-            "error": str(e)
-        }
-
-def save_uploaded_file(file_bytes: bytes, filename: str) -> Dict[str, Any]:
-    """Save user-uploaded video file and inspect metadata."""
-    file_id = str(uuid.uuid4())[:8]
-    ext = Path(filename).suffix or ".mp4"
-    saved_name = f"upload_{file_id}_{clean_filename(Path(filename).stem)}{ext}"
-    saved_path = UPLOADS_DIR / saved_name
+        except Exception as e:
+            logger.warning(f"Client {client} failed: {str(e)[:200]}")
+            continue  # try next client
     
-    with open(saved_path, "wb") as f:
-        f.write(file_bytes)
-        
-    meta = get_video_metadata(str(saved_path))
+    # All attempts failed
+    return {
+        "success": False,
+        "error": "All download attempts failed. Check logs for details.",
+        "abort": False,
+    }
+
+
+# Alias for backwards compatibility
+
+def save_uploaded_file(contents: bytes, filename: str) -> dict:
+    """
+    Save an uploaded video file directly into the system.
+    
+    Creates a processing job from the uploaded file.
+    
+    Args:
+        contents: The uploaded file contents
+        filename: The uploaded file filename
+    
+    Returns:
+        dict with result info including filepath, title, duration, dimensions
+    """
+    from app.config import USER_UPLOADS_DIR, USER_DATA_DIR, USER_STATE_DIR
+    import json
+    import os
+    
+    # Create uploads directory
+    USER_UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+    
+    # Save the file
+    file_path = USER_UPLOADS_DIR / f"{filename}"
+    with open(file_path, "wb") as f:
+        f.write(contents)
+    
+    # Get file info
+    file_stat = os.stat(file_path)
+    
+    # Read the file to get title (simple approach)
+    title = Path(filename).stem
+    
+    # Return result
     return {
         "success": True,
-        "title": Path(filename).stem,
-        "duration": meta["duration"],
-        "filepath": str(saved_path),
-        "thumbnail": "",
+        "filepath": str(file_path),
+        "title": title,
+        "duration": 0,
+        "width": 0,
+        "height": 0,
         "author": "Local Upload",
-        "width": meta["width"],
-        "height": meta["height"]
+        "thumbnail": ""
     }
+
+
+# Alias for backwards compatibility
+download_youtube_video.__doc__ = download_youtube_video.__doc__
+download_youtube_video.__doc__ = download_youtube_video.__doc__

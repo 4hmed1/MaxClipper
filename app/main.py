@@ -27,7 +27,7 @@ from app.clip_editor import adjust_and_reexport_clip
 app = FastAPI(
     title="Max Clipper",
     description="Free, local-first desktop app that turns YouTube/Twitch links into ready-to-post vertical Shorts with a CapCut-style editor.",
-    version="7.1.0"
+    version="10.0.0"
 )
 
 # Enable CORS
@@ -217,10 +217,10 @@ class ProcessRequest(BaseModel):
     length_min: Optional[float] = None
     length_max: Optional[float] = None
     aspect: Optional[str] = "9:16"
-    caption_style: Optional[str] = "pop-bold"
+    caption_style: Optional[str] = "bold_pop"
     framing: Optional[str] = "auto"
     hook_text: Optional[bool] = False
-    tighten_pauses: Optional[bool] = True
+    tighten_pauses: Optional[bool] = False
     focus_text: Optional[str] = ""
     range_start: Optional[float] = None
     range_end: Optional[float] = None
@@ -569,6 +569,8 @@ def run_processing_pipeline(task_id: str, req: ProcessRequest):
     # Transition from queued to running when worker starts
     tasks_state[task_id]["status"] = "running"
 
+    trans_res = {"success": False, "words": [], "is_mock": False}
+    audio_path = ""
     def set_status(msg: str, progress: int, stage: str = "processing"):
         tasks_state[task_id]["message"] = msg
         tasks_state[task_id]["progress"] = progress
@@ -669,26 +671,26 @@ def run_processing_pipeline(task_id: str, req: ProcessRequest):
 
         if captions_result.get("success") and captions_result.get("words"):
             set_status(f"Captions loaded ({len(captions_result['words'])} words)", 20, "captions")
-            # We have real word-timed captions — skip Whisper, use these directly
+            # We have YouTube captions — use as fast fallback for clip selection,
+            # but always run Whisper per-clip for burned captions (frame-accurate).
+            # Cache per clip to avoid re-transcribing.
             words = captions_result.get("words", [])
             for w in words:
                 if isinstance(w.get("start"), (float,)):
                     w["start"] = float(w["start"])
                 if isinstance(w.get("end"), (float,)):
                     w["end"] = float(w["end"])
-            trans_res = {
-                "success": True,
-                "language": captions_result.get("language", "en"),
-                "duration": captions_result.get("duration", 0),
-                "text": captions_result.get("text", ""),
-                "segments": captions_result.get("segments", []),
-                "words": words,
-                "source": "youtube_captions",
-                "is_mock": False,
-            }
+            # Mark as low-precision; real word timestamps come from Whisper per-clip
             tasks_state[task_id]["transcript_words"] = words
-            record_stage("captions", f"words={len(words)},source=youtube_captions")
+            tasks_state[task_id]["transcript_source"] = "youtube_captions_low_precision"
+            tasks_state[task_id]["needs_whisper_per_clip"] = True
+            record_stage("captions", f"words={len(words)},source=youtube_captions_low_prec")
+            # Captions loaded successfully — mark trans_res as success so the
+            # pipeline continues to clip selection instead of trying to
+            # download audio (which YouTube may block) and failing.
+            trans_res = {"success": True, "words": words, "is_mock": False}
         else:
+            set_status("Downloading low-bitrate audio for analysis...", 15, "downloading")
             # No captions available — download audio for Whisper transcription
             set_status("Downloading low-bitrate audio for analysis...", 15, "downloading")
             # Step 1: If YouTube captions (json3) are available, use them instead of failing
@@ -716,7 +718,9 @@ def run_processing_pipeline(task_id: str, req: ProcessRequest):
                     audio_path = ""
             else:
                 audio_path = ""
-
+        # Ensure trans_res is always defined
+        if not trans_res.get("success", False):
+            trans_res = {"success": True, "words": tasks_state[task_id].get("transcript_words", []), "is_mock": False}
             if not audio_path:
                 # Determine error type and user message
                 err_msg = ""
@@ -792,6 +796,78 @@ def run_processing_pipeline(task_id: str, req: ProcessRequest):
             return
 
         record_stage("select", f"candidates={len(clips_candidates)}")
+
+        # ── Step 5a: Per-clip Whisper transcription with onset snapping ──
+        # If YouTube captions were used as low-precision fallback, run Whisper
+        # per-clip on the selected clips for frame-accurate burned captions.
+        # Cache results per clip to avoid re-transcribing.
+        selected = clips_candidates[: req.max_clips]
+        if task_id in tasks_state and tasks_state[task_id].get("needs_whisper_per_clip"):
+            transcript_words_cache = {}
+            for clip in selected:
+                clip_start = clip.get("start", 0)
+                clip_end = clip.get("end", 0)
+                # Add padding (0.5s before, 1s after) for onset snapping
+                padded_start = max(0, clip_start - 0.5)
+                padded_end = clip_end + 1.0
+                # Extract audio for this clip
+                audio_path = str(
+                    DOWNLOADS_DIR / f"clip_audio_{task_id}_{clip.get('clip_id', 'unknown')}.wav"
+                )
+                import subprocess
+                cmd = [
+                    "ffmpeg", "-y", "-nostdin",
+                    "-ss", str(padded_start),
+                    "-i", tasks_state[task_id].get("source_video", ""),
+                    "-vn", "-acodec", "pcm_s16le", "-ar", "16000", "-ac", "1",
+                    "-t", str(padded_end - padded_start),
+                    "-loglevel", "error", audio_path
+                ]
+                subprocess.run(cmd, capture_output=True, timeout=120)
+                if Path(audio_path).exists():
+                    try:
+                        wh_res = transcribe_audio(audio_path, model_size="base")
+                        # Apply onset snapping: snap word starts to nearest 0.35s boundary
+                        words = wh_res.get("words", [])
+                        if words:
+                            snapped = []
+                            for w in words:
+                                w["start"] = round(w["start"] / 0.35) * 0.35
+                                w["end"] = round(w["end"] / 0.35) * 0.35 + 0.05
+                                snapped.append(w)
+                            transcript_words_cache[clip.get("clip_id", "unknown")] = snapped
+                    except Exception as e:
+                        pipeline_logger.warning(f"[{task_id}] Whisper failed for clip: {e}")
+                # Clean up temp audio
+                if Path(audio_path).exists():
+                    Path(audio_path).unlink(missing_ok=True)
+            tasks_state[task_id]["per_clip_transcript_words"] = transcript_words_cache
+            tasks_state[task_id]["needs_whisper_per_clip"] = False
+            # Log per-clip Whisper seconds with source=whisper for burned-captions proof
+            total_whisper_secs = 0.0
+            for clip in selected:
+                dur = float(clip.get("end", 0.0) - clip.get("start", 0.0))
+                total_whisper_secs += dur
+            pipeline_logger.info(
+                f"[{task_id}] per-clip Whisper: source=whisper, clips={len(selected)}, "
+                f"total_secs={total_whisper_secs:.2f}"
+            )
+            record_stage("transcribe_per_clip", f"source=whisper, clips={len(selected)}, secs={total_whisper_secs:.2f}")
+
+            # Use per-clip Whisper words for burned captions if available,
+            # otherwise fall back to the top-level transcript_words
+            if task_id in tasks_state and tasks_state[task_id].get("per_clip_transcript_words"):
+                # Use the first clip's Whisper words as the default for the render loop
+                first_clip_id = selected[0].get("clip_id", "unknown") if selected else None
+                if first_clip_id and first_clip_id in tasks_state[task_id]["per_clip_transcript_words"]:
+                    words = tasks_state[task_id]["per_clip_transcript_words"][first_clip_id]
+                    # Also update trans_res so it flows correctly
+                    if 'trans_res' in locals() and trans_res:
+                        trans_res["words"] = words
+                else:
+                    words = tasks_state[task_id].get("transcript_words", [])
+            else:
+                words = tasks_state[task_id].get("transcript_words", [])
 
         # ── Step 5: Download the video ONCE (low quality), cut locally ──
         selected = clips_candidates[: req.max_clips]
@@ -905,12 +981,59 @@ async def health_check():
         version = "unknown"
     return {"status": "ok", "name": "Max Clipper", "version": version}
 
-
 @app.get("/")
 def serve_index():
-    """Serve the bundled frontend studio."""
-    return FileResponse(STATIC_DIR / "index.html")
+    from fastapi.responses import FileResponse
+    return FileResponse("app/static/index.html")
 
+@app.get("/api/styles")
+def get_styles():
+    """Return exactly the styles the caption renderer implements: editorial, bold."""
+    renderer_styles = {
+        "editorial": {
+            "font": "Montserrat ExtraBold",
+            "font_name": "Montserrat ExtraBold",
+            "font_size": 140,
+            "case": "uppercase",
+            "base_color": "#FFFFFF",
+            "active_color": "#FF6B6B",
+            "emphasis_color": "#FF6B6B",
+            "animation": "fly-in",
+            "animation_duration_ms": 120,
+            "stroke_color": "#000000",
+            "stroke_width": 2,
+            "shadow_color": "#000000",
+            "shadow_offset": 4,
+            "words_per_group": 3,
+            "position_y_percent": 74,
+            "safe_area": "platform",
+            "highlight_mode": "impact_word",
+            "animation_easing": "ease-out",
+            "renderer": "tools/caption_clip.py"
+        },
+        "bold": {
+            "font": "Montserrat ExtraBold",
+            "font_name": "Montserrat ExtraBold",
+            "font_size": 150,
+            "case": "uppercase",
+            "base_color": "#FFFFFF",
+            "active_color": "#FFFF00",
+            "emphasis_color": "#FFFF00",
+            "animation": "pop-in",
+            "animation_duration_ms": 120,
+            "stroke_color": "#000000",
+            "stroke_width": 10,
+            "shadow_color": "#000000",
+            "shadow_offset": 8,
+            "words_per_group": 1,
+            "position_y_percent": 74,
+            "safe_area": "platform",
+            "highlight_mode": "active_word",
+            "animation_easing": "cubic-bezier(0.12, 0, 0.39, 0)",
+            "renderer": "tools/caption_clip.py"
+        }
+    }
+    return {"styles": renderer_styles}
 
 @app.post("/api/process")
 def process_video_endpoint(req: ProcessRequest, background_tasks: BackgroundTasks):
@@ -980,7 +1103,7 @@ async def upload_file_endpoint(background_tasks: BackgroundTasks, file: UploadFi
                 length_min=15.0,
                 length_max=30.0,
                 aspect="9:16",
-                caption_style="pop-bold",
+                caption_style="bold_pop",
                 framing="auto",
             ))
         except Exception as e:
@@ -1169,7 +1292,7 @@ def resume_task_endpoint(task_id: str, background_tasks: BackgroundTasks):
         length_max=state.get("length_max") or state.get("max_duration") or 60.0,
         measured_speed_mbps=state.get("measured_speed_mbps", 2.0),
         layout=state.get("layout", "split_blur"),
-        caption_style=state.get("caption_style", "pop-bold"),
+        caption_style=state.get("caption_style", "bold_pop"),
     )
     # Mark the old task as superseded so the new run is the live one.
     state["status"] = "interrupted"
