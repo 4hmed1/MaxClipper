@@ -220,7 +220,7 @@ class ProcessRequest(BaseModel):
     caption_style: Optional[str] = "bold_pop"
     framing: Optional[str] = "auto"
     hook_text: Optional[bool] = False
-    tighten_pauses: Optional[bool] = True
+    tighten_pauses: Optional[bool] = False
     focus_text: Optional[str] = ""
     range_start: Optional[float] = None
     range_end: Optional[float] = None

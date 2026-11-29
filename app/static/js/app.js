@@ -36,7 +36,7 @@
     captionStyle: 'hormozi',
     framing: 'auto',
     hookText: false,
-    tightenPauses: true,
+    tightenPauses: false,
     focusText: '',
     rangeStart: null,
     rangeEnd: null,
