@@ -27,7 +27,7 @@ from app.clip_editor import adjust_and_reexport_clip
 app = FastAPI(
     title="Max Clipper",
     description="Free, local-first desktop app that turns YouTube/Twitch links into ready-to-post vertical Shorts with a CapCut-style editor.",
-    version="7.1.0"
+    version="10.0.0"
 )
 
 # Enable CORS

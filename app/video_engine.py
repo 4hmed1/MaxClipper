@@ -7,12 +7,8 @@ from typing import Dict, Any, List, Optional
 from maxclipper.timeline import build_timeline_from_sections
 
 # ---------------------------------------------------------------------------
-# tools/ holds the tested caption engine (tools/caption_clip.py).
-# We import it without copying its logic.
+# app/captionkit/ holds the tested caption engine.
 # ---------------------------------------------------------------------------
-TOOLS_DIR = Path(__file__).resolve().parent.parent / "tools"
-if str(TOOLS_DIR) not in sys.path:
-    sys.path.insert(0, str(TOOLS_DIR))
 
 # UI / API caption style ids -> the two styles the tested engine implements.
 CAPTION_STYLE_MAP = {
@@ -239,7 +235,12 @@ def render_clip(
         caption_info = {"source": "off", "style": "none", "events": 0}
     else:
         try:
-            import caption_clip as cc
+            from app.captionkit import engine as cc
+        except ImportError:
+            try:
+                from app.captionkit import engine as cc
+            except Exception as e:
+                return {"success": False, "error": f"Caption engine unavailable: {e}"}
         except Exception as e:
             return {"success": False, "error": f"Caption engine unavailable: {e}"}
 
