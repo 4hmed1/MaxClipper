@@ -39,8 +39,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Mount static files
-app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+# Mount static files — resolve static dir relative to this file so it works
+# regardless of the user's current working directory when installed as a package.
+static_dir = Path(__file__).resolve().parent / "static"
+app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
 
 # In-memory task state tracking for real-time progress
 tasks_state: Dict[str, Dict[str, Any]] = {}
@@ -984,7 +986,7 @@ async def health_check():
 @app.get("/")
 def serve_index():
     from fastapi.responses import FileResponse
-    return FileResponse("app/static/index.html")
+    return FileResponse(str(static_dir / "index.html"))
 
 @app.get("/api/styles")
 def get_styles():
