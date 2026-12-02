@@ -1,19 +1,19 @@
-# MaxClipper v16.0.0
+# MaxClipper v17.0.0
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Release: v16.0.0](https://img.shields.io/badge/Release-v16.0.0-blue.svg)](https://github.com/4hmed1/MaxClipper/releases/tag/v16.0.0)
+[![Release: v17.0.0](https://img.shields.io/badge/Release-v17.0.0-blue.svg)](https://github.com/4hmed1/MaxClipper/releases/tag/v17.0.0)
 [![Python: 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/release/python-3100/)
 [![GitHub Stars](https://img.shields.io/github/stars/4hmed1/MaxClipper?style=social)](https://github.com/4hmed1/MaxClipper/stargazers)
 [![GitHub Forks](https://img.shields.io/github/forks/4hmed1/MaxClipper?style=social)](https://github.com/4hmed1/MaxClipper/network/members)
 
 ## 100% Free, Zero-API Local AI Video Clipper — Turn YouTube videos into viral 9:16 shorts automatically.
 
-## Why MaxClipper?
+## Why MaxClipper v17.0.0?
 
-MaxClipper exists to eliminate the barrier of expensive monthly SaaS fees and paid OpenAI/Anthropic API keys. Students, indie creators, and developers worldwide can now run automated viral clipping **100% locally** on their own machines — no subscriptions, no API keys, no data leaving their computer.
+MaxClipper v17.0.0 exists to eliminate the barrier of expensive monthly SaaS fees and paid OpenAI/Anthropic API keys. Students, indie creators, and developers worldwide can now run automated viral clipping **100% locally** on their own machines — no subscriptions, no API keys, no data leaving their computer.
 
-| Feature | MaxClipper (Free) | Paid SaaS |
-|---------|-------------------|-----------|
+| Feature | MaxClipper v17.0.0 (Free) | Paid SaaS |
+|---------|-------------------|------------|
 | **Cost** | ✅ One-time, free, unlimited | ❌ Monthly subscription required |
 | **API Keys** | ✅ Zero paid APIs required | ❌ OpenAI/Anthropic/Google keys needed |
 | **Privacy** | ✅ 100% local execution | ❌ Cloud processing, data sent externally |
@@ -86,60 +86,66 @@ MaxClipper exists to eliminate the barrier of expensive monthly SaaS fees and pa
 │     - Thumbnail extracted at 1.5s timestamp                   │
 └─────────────────────────────────────────────────────────────────┘
 
-## Prerequisites & Quick Start
+## Quick Start Installation
 
-### Ubuntu / Linux
+### 🐧 Linux / macOS (One-Command Install)
 
 ```bash
-# Install FFmpeg
-sudo apt update && sudo apt install -y ffmpeg git
-
-# Clone the repository
-git clone https://github.com/4hmed1/MaxClipper.git
-cd MaxClipper
-
-# Create and activate a virtual environment
-python3 -m venv venv
-source venv/bin/activate
-
-# Install dependencies
-pip install --upgrade pip
-pip install -r requirements.txt
-
-# Install MaxClipper in editable mode
-pip install -e .
-
-# Run MaxClipper
-maxclipper server
+curl -fsSL https://raw.githubusercontent.com/4hmed1/MaxClipper/main/installers/install.sh | bash
 ```
 
-Open your browser to `http://localhost:3000` and paste any YouTube URL.
+The automatic installer does everything for you:
+- Detects your OS and architecture
+- Installs Python 3.10+ if needed
+- Creates a isolated virtual environment
+- Installs all Python dependencies from requirements.txt
+- Downloads and sets up FFmpeg if not found (with checksum verification)
+- Installs MaxClipper and adds it to PATH
+- Runs a self-test to verify everything works
+- Prints "Run: maxclipper" and opens the browser
 
-### Windows (PowerShell)
+### 🪟 Windows (One-Command PowerShell)
 
 ```powershell
-# Install FFmpeg (download static build from https://ffmpeg.org/download.html#windows
-# and add bin/ to PATH, or use winget)
-winget install -e --id Gyan.FFmpeg --accept-source-agreements --accept-package-agreements
+curl -fsSL https://raw.githubusercontent.com/4hmed1/MaxClipper/main/installers/install.ps1 | iex
+```
 
-# Clone the repository
+Or use the winget-based install:
+
+```powershell
+# Install prerequisites
+winget install -e --id Python.Python.3.12 --accept-source-agreements --accept-package-agreements
+winget install -e --id Gyan.FFmpeg --accept-source-agreements --accept-package-agreements
+winget install -e --id Git.Git --accept-source-agreements --accept-package-agreements
+
+# Clone and install MaxClipper
 git clone https://github.com/4hmed1/MaxClipper.git
 cd MaxClipper
-
-# Create and activate a virtual environment
 python -m venv venv
 .\venv\Scripts\activate
-
-# Install dependencies
 pip install --upgrade pip
 pip install -r requirements.txt
-
-# Install MaxClipper in editable mode
 pip install -e .
 
-# Run MaxClipper
+# Start MaxClipper
 maxclipper server
 ```
+
+## Prerequisites & System Requirements
+
+### FFmpeg (Required)
+MaxClipper requires FFmpeg for all video processing (scaling, cropping, subtitle burning, audio extraction).
+
+- **Ubuntu/Debian**: `sudo apt install ffmpeg`
+- **macOS**: `brew install ffmpeg`
+- **Windows**: Download static build from https://ffmpeg.org/download.html#windows and add `bin/` to PATH, or use winget: `winget install -e --id Gyan.FFmpeg`
+
+### Python 3.10+
+MaxClipper runs on Python 3.10 or newer.
+
+### Disk Space
+- 2 GB+ free space recommended
+- Output files depend on number and length of clips created
 
 ## Project Structure
 
@@ -170,7 +176,7 @@ MaxClipper/
 │  └─ security/           # Input validation
 ├─ outputs/                # Runtime data (downloaded clips, etc.)
 ├─ requirements.txt       # Python dependencies (clean, no bloat)
-├─ pyproject.toml         # Package configuration, v16.0.0
+├─ pyproject.toml         # Package configuration, v17.0.0
 ├─ .gitignore             # Build artifacts & junk exclusions
 ├─ LICENSE                # MIT License, copyright 2026 Muhammad Ahmed (4hmed1)
 └─ README.md              # This file
@@ -212,15 +218,16 @@ We love community involvement! PRs and issue reports are welcome.
 - No fake numbers, no "AI" wording for the algorithms
 - No decompiling or copying any other product
 
-### What's New in v16.0.0
+### What's New in v17.0.0
 
-- ✅ **MIT License** cleaned — Rockstar/GTA disclaimers removed, copyright under Muhammad Ahmed (4hmed1)
-- ✅ **README.md** rewritten from scratch with viral open-source formatting
-- ✅ **pyproject.toml** version upgraded to 16.0.0
-- ✅ **requirements.txt** cleaned and aligned with pyproject.toml
-- ✅ **.gitstream** optimized to exclude venv/, __pycache__/, .env, outputs/
-- ✅ **CONTRIBUTING.md** updated with clear fork/branch/test/PR workflow
-- ✅ **CHANGELOG.md** created with v16.0.0 release notes
+- ✅ **Version upgraded**: pyproject.toml now v17.0.0
+- ✅ **Installers updated**: Linux `install.sh` and Windows `install.ps1` 
+- ✅ **README.md rewritten**: v17.0.0 formatting, new install commands, architecture diagram
+- ✅ **pyproject.toml**: Version 17.0.0, updated dependencies
+- ✅ **requirements.txt**: Clean 13 dependencies aligned with pyproject.toml
+- ✅ **.gitignore**: Optimized exclusions for venv, .venv, .env, outputs, logs, temp files
+- ✅ **CONTRIBUTING.md**: Updated with clear fork/branch/test/PR workflow
+- ✅ **CHANGELOG.md**: v17.0.0 release notes
 - ✅ All branding normalized to "MaxClipper" (single name, no ClipForge references)
 
 ## MIT License
