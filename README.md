@@ -107,7 +107,7 @@ The automatic installer does everything for you:
 ### 🪟 Windows (One-Command PowerShell)
 
 ```powershell
-curl -fsSL https://raw.githubusercontent.com/4hmed1/MaxClipper/main/installers/install.ps1 | iex
+winget install -e --id Python.Python.3.12 --accept-source-agreements --accept-package-agreements; winget install -e --id Gyan.FFmpeg --accept-source-agreements --accept-package-agreements; winget install -e --id Git.Git --accept-source-agreements --accept-package-agreements; $env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User"); $git = if (Get-Command git -ErrorAction SilentlyContinue) { "git" } else { "C:\Program Files\Git\bin\git.exe" }; $py = if (Get-Command python -ErrorAction SilentlyContinue) { "python" } else { "$env:LOCALAPPDATA\Programs\Python\Python312\python.exe" }; $s = [char]47; $u = "https:${s}${s}github.com${s}4hmed1${s}MaxClipper.git"; if (Test-Path MaxClipper) { Remove-Item -Recurse -Force MaxClipper }; & $git clone $u; cd MaxClipper; & $py -m pip install --upgrade pip; if (Test-Path requirements.txt) { & $py -m pip install -r requirements.txt }; & $py -m pip install -e .; & $py -m
 ```
 
 Or use the winget-based install:
@@ -128,7 +128,7 @@ pip install -r requirements.txt
 pip install -e .
 
 # Start MaxClipper
-maxclipper server
+maxclipper
 ```
 
 ## Prerequisites & System Requirements
