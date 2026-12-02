@@ -4,4 +4,4 @@
 APP_NAME = "Max Clipper"
 APP_ALIAS = "maxclipper"
 APP_DESCRIPTION = "Free, local-first stream clipper and vertical short maker."
-APP_DISCLAIMER = "Not affiliated with or endorsed by Rockstar Games or Take-Two. Game names are trademarks of their owners. Users must have the rights to the videos they process and follow platform rules."
+APP_DISCLAIMER = "Max Clipper is 100% free, zero-API local software for creators."

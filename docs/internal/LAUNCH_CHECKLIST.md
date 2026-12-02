@@ -45,7 +45,7 @@ H) ✅ **README and disclaimer present**
      - “Self-healing pipeline — automatically retries with fallbacks when YouTube blocks downloads”
      - “Deterministic — same input always produces the same output, no random AI”
      - “No cloud, no upload, no telemetry — everything runs on your machine”
-     - Full disclaimer: “Max Clipper is an independent, unofficial tool. It is not affiliated with or endorsed by Rockstar Games, Take-Two Interactive, or any other company. All game names and trademarks are property of their respective owners. Users must have the rights to the videos they process and follow platform terms of service.”
+     - `LICENSE` (MIT + open-source permissions) is present at repo root.
    - `docs/TROUBLESHOOTING.md` exists with per-problem PASS/FAIL and suggested fixes.
    - `LICENSE` (MIT + fan-tool disclaimer) is present at repo root.
 

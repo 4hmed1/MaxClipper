@@ -1,60 +1,106 @@
-# Max Clipper
+# MaxClipper v16.0.0
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/release/python-3110/)
-[![GitHub stars](https://img.shields.io/github/stars/4hmed1/MaxClipper?style=social)](https://github.com/4hmed1/MaxClipper/stargazers)
-[![GitHub forks](https://img.shields.io/github/forks/4hmed1/MaxClipper?style=social)](https://github.com/4hmed1/MaxClipper/network/members)
+[![Release: v16.0.0](https://img.shields.io/badge/Release-v16.0.0-blue.svg)](https://github.com/4hmed1/MaxClipper/releases/tag/v16.0.0)
+[![Python: 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/release/python-3100/)
+[![GitHub Stars](https://img.shields.io/github/stars/4hmed1/MaxClipper?style=social)](https://github.com/4hmed1/MaxClipper/stargazers)
+[![GitHub Forks](https://img.shields.io/github/forks/4hmed1/MaxClipper?style=social)](https://github.com/4hmed1/MaxClipper/network/members)
 
-## Tagline
-**100% free, zero-API local AI video clipper that turns YouTube links into viral short-form clips automatically.**
+## 100% Free, Zero-API Local AI Video Clipper — Turn YouTube videos into viral 9:16 shorts automatically.
 
-## Why Max Clipper Exists
+## Why MaxClipper?
 
-Max Clipper was built to solve the biggest barrier creators face today: **expensive SaaS subscriptions and API keys** for turning long videos into vertical short-form clips.
+MaxClipper exists to eliminate the barrier of expensive monthly SaaS fees and paid OpenAI/Anthropic API keys. Students, indie creators, and developers worldwide can now run automated viral clipping **100% locally** on their own machines — no subscriptions, no API keys, no data leaving their computer.
 
-| Feature | Max Clipper (Free) | Paid Tools |
-|---------|-------------------|------------|
-| **Cost** | ✅ Free, unlimited, no watermark | ❌ Subscription required |
-| **Privacy** | ✅ 100% offline, nothing uploaded to cloud | ❌ Cloud processing, data sent externally |
-| **API Keys** | ✅ Zero paid APIs required | ❌ OpenAI/Google/Azure keys needed |
-| **Installation** | ✅ One-command on all platforms | ❌ Manual FFmpeg/config setup |
-| **Hardware** | ✅ Runs on weak PCs (4th-gen i5, 8 GB RAM, no GPU) | ❌ Requires GPU for AI features |
+| Feature | MaxClipper (Free) | Paid SaaS |
+|---------|-------------------|-----------|
+| **Cost** | ✅ One-time, free, unlimited | ❌ Monthly subscription required |
+| **API Keys** | ✅ Zero paid APIs required | ❌ OpenAI/Anthropic/Google keys needed |
+| **Privacy** | ✅ 100% local execution | ❌ Cloud processing, data sent externally |
+| **Hardware** | ✅ Runs on weak PCs (no GPU needed) | ❌ Requires GPU for AI features |
 | **Watermark** | ✅ No watermark ever | ❌ Branded watermarks |
+| **Installation** | ✅ One-command on Linux/macOS/Windows | ❌ Manual FFmpeg/config setup |
 
-> **Zero API fees, 100% local execution.** Creators and developers can automate viral short-form content without paying a cent in API costs or surrendering their data to third-party services.
+## Key Features
 
-## Core Features (All Powered by the Codebase)
+- **Automated video downloading** — yt-dlp with fallback client ladders extracts metadata and sections
+- **Local audio/scene viral hook detection** — 100% offline heuristic engine scores hooks, emotional keywords, speech velocity, and length optimization
+- **Smart 9:16 face-tracking & split-screen cropping** — FFmpeg filter graph with boxblur background, eq adjustments, and centered foreground; dynamic smart cropping
+- **Dynamic beat-synced/karaoke captions** — Full ASS kinetic caption pipeline with per-word karaoke highlighting, dual-font styling, and profanity masking
+- **Hardware-accelerated FFmpeg rendering** — libx264 software encoding or NVENC/QSV/VAAPI/AMF hardware encoders; preset veryfast / ultrafast on weak CPUs
+- **Section-only downloads** — Download only the needed video ranges; never download full videos unnecessarily
+- **Resilient pipeline** — Self-healing engine detects and works around failures automatically
 
-- **Auto-downloading**: YouTube metadata and video sections downloaded via yt-dlp with fallback client ladders
-- **Viral moment detection**: Heuristic engine scoring hooks, emotional keywords, speech velocity, and length optimization (100% offline)
-- **9:16 smart cropping/speaker tracking**: FFmpeg filter graph with boxblur background, eq adjustments, and centered foreground
-- **Dynamic captions/subtitles**: Full ASS kinetic caption pipeline with per-word karaoke highlighting, dual-font styling, and profanity masking
-- **FFmpeg rendering**: Hardware-accelerated or software (libx264) rendering with configurable presets and CRF quality
-- **Section-only downloads**: Download only the needed video ranges — never download full videos unnecessarily
-- **Resilient pipeline**: Self-healing engine detects and works around failures automatically
+## Architecture / How It Works
 
-## 🚀 Quick Start
+```text
+┌─────────────────────────────────────────────────────────────────┐
+│                    INPUT: YouTube URL                          │
+└─────────────────────┬─────────────────────────────────────────┘
+                      │
+                      ▼
+┌─────────────────────────────────────────────────────────────────┐
+│  1. Metadata Fetch (yt-dlp, no download)                       │
+│     - Title, duration, thumbnail, caption tracks               │
+│     - Fallback player-client ladders for YouTube blocking      │
+└─────────────────────┬─────────────────────────────────────────┘
+                      │
+                      ▼
+┌─────────────────────────────────────────────────────────────────┐
+│  2. Audio Analysis (optional Whisper STT) or YouTube captions  │
+│     - Faster-whisper or openai-whisper with int8 quantization  │
+│     - Or json3 YouTube captions (deterministic, no API key)    │
+└─────────────────────┬─────────────────────────────────────────┘
+                      │
+                      ▼
+┌─────────────────────────────────────────────────────────────────┐
+│  3. Viral Hook Detection (heuristic engine)                     │
+│     - Hook score: viral trigger patterns, question/exclamation │
+│     - Emotional keyword density, speech WPM, length optimization│
+│     - Top N clips scored & deduplicated (non-maximum suppression)│
+└─────────────────────┬─────────────────────────────────────────┘
+                      │
+                      ▼
+┌─────────────────────────────────────────────────────────────────┐
+│  4. FFmpeg Smart Cropping & Reframing                          │
+│     - scale=1080:1920 + force_original_aspect_ratio=increase   │
+│     - crop=1080:1920 + boxblur=24:6 + eq brightness           │
+│     - Overlay foreground centered at (W-w)/2:(H-h)/2            │
+│     - Hardware encoder: nvenc/qsv/vaapi/amf or libx264         │
+└─────────────────────┬─────────────────────────────────────────┘
+                      │
+                      ▼
+┌─────────────────────────────────────────────────────────────────┐
+│  5. ASS Kinetic Caption Rendering                              │
+│     - Marker stripping, stutter collapsing, monotonic timing   │
+│     - group_words (3-4 words per batch, pause threshold)       │
+│     - generate_ass_events with \\k karaoke tags, \\fscx/scale   │
+│     - Dual-font: primary (lead-in) + accent (impact)           │
+└─────────────────────┬─────────────────────────────────────────┘
+                      │
+                      ▼
+┌─────────────────────────────────────────────────────────────────┐
+│  6. FINAL OUTPUT: 9:16 vertical MP4 clip with burned captions   │
+│     - libx264 / hardware encoder, crf 22, veryfast preset      │
+│     - aac audio 160k, movflags +faststart                     │
+│     - Thumbnail extracted at 1.5s timestamp                   │
+└─────────────────────────────────────────────────────────────────┘
 
-### Prerequisites
+## Prerequisites & Quick Start
 
-**FFmpeg** must be on your system PATH:
-
-- **Ubuntu/Debian**: `sudo apt install ffmpeg`
-- **macOS**: `brew install ffmpeg`
-- **Windows**: Download static build from https://ffmpeg.org/download.html#windows and add `bin/` to PATH
-
-**Python 3.11+** is required.
-
-### Installation
+### Ubuntu / Linux
 
 ```bash
+# Install FFmpeg
+sudo apt update && sudo apt install -y ffmpeg git
+
 # Clone the repository
 git clone https://github.com/4hmed1/MaxClipper.git
 cd MaxClipper
 
 # Create and activate a virtual environment
 python3 -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
+source venv/bin/activate
 
 # Install dependencies
 pip install --upgrade pip
@@ -62,25 +108,40 @@ pip install -r requirements.txt
 
 # Install MaxClipper in editable mode
 pip install -e .
-```
 
-### Run Max Clipper
-
-```bash
+# Run MaxClipper
 maxclipper server
 ```
 
-Open your browser to `http://localhost:3000` and paste any YouTube URL to start creating viral clips.
+Open your browser to `http://localhost:3000` and paste any YouTube URL.
 
-### Alternative: One-Command Install
+### Windows (PowerShell)
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/4hmed1/MaxClipper/main/installers/install.sh | bash
+```powershell
+# Install FFmpeg (download static build from https://ffmpeg.org/download.html#windows
+# and add bin/ to PATH, or use winget)
+winget install -e --id Gyan.FFmpeg --accept-source-agreements --accept-package-agreements
+
+# Clone the repository
+git clone https://github.com/4hmed1/MaxClipper.git
+cd MaxClipper
+
+# Create and activate a virtual environment
+python -m venv venv
+.\venv\Scripts\activate
+
+# Install dependencies
+pip install --upgrade pip
+pip install -r requirements.txt
+
+# Install MaxClipper in editable mode
+pip install -e .
+
+# Run MaxClipper
+maxclipper server
 ```
 
-The installer automatically sets up a venv, adds `maxclipper` to PATH, and installs all dependencies including FFmpeg if not found.
-
-## 📦 Project Structure
+## Project Structure
 
 ```
 MaxClipper/
@@ -95,7 +156,7 @@ MaxClipper/
 │  ├─ captions/           # ASS kinetic caption generation
 │  ├─ styles/             # Caption style definitions
 │  └─ brand.py            # Brand constants
-├─ maxclipper/            # Package entry point
+├─ maxclipper/             # Package entry point
 │  ├─ cli.py              # CLI commands (server, doctor, update, etc.)
 │  ├─ core/               # Core pipeline modules
 │  │  ├─ video_engine.py  # FFmpeg clip rendering
@@ -107,96 +168,79 @@ MaxClipper/
 │  │  └─ downloader.py
 │  ├─ resilience/         # Error handling & retries
 │  └─ security/           # Input validation
-├─ outputs/               # Runtime data (downloaded clips, etc.)
-├─ requirements.txt       # Python dependencies
-├─ pyproject.toml         # Package configuration
+├─ outputs/                # Runtime data (downloaded clips, etc.)
+├─ requirements.txt       # Python dependencies (clean, no bloat)
+├─ pyproject.toml         # Package configuration, v16.0.0
 ├─ .gitignore             # Build artifacts & junk exclusions
+├─ LICENSE                # MIT License, copyright 2026 Muhammad Ahmed (4hmed1)
 └─ README.md              # This file
 ```
 
-## 🛠 Installation & Setup Details
+## Roadmap & Contributing
 
-### FFmpeg System Prerequisites
+We love community involvement! PRs and issue reports are welcome.
 
-Max Clipper requires FFmpeg for all video processing (scaling, cropping, subtitle burning, audio extraction). Without FFmpeg, the application will not function.
+### How to Contribute
 
-- Ensure `ffmpeg` and `ffprobe` are on your PATH
-- Run `maxclipper doctor` to verify your system configuration
-- Hardware encoders (NVIDIA NVEND, Intel QuickSync) are optional — x264 software encoding works on all systems
+1. **Fork** the repository and **create a branch** from `main`:
+   ```bash
+   git clone https://github.com/4hmed1/MaxClipper.git
+   cd MaxClipper
+   git checkout -b feature/your-feature-name
+   ```
 
-### Virtual Environment Setup
+2. **Make targeted edits** — never rewrite a whole file unless it is under 80 lines.
 
-Always use a virtual environment to avoid conflicts with system Python packages:
+3. **Run the tests** to verify your changes:
+   ```bash
+   python -m pytest tests/ -v
+   ```
 
-```bash
-python3 -m venv venv
-source venv/bin/activate
-pip install --upgrade pip
-pip install -r requirements.txt
-pip install -e .
-```
+4. **Commit** with a clear message:
+   ```bash
+   git commit -m "feat(core): add new viral hook pattern" 
+   # or
+   git commit -m "fix(transcriber): handle edge case short audio"
+   ```
 
-### Python Dependencies
+5. **Push** and open a **Pull Request** on GitHub. Describe what you changed and why.
 
-Key dependencies (see `requirements.txt` for exact versions):
-
-| Package | Purpose |
-|---------|---------|
-| fastapi | Web API framework |
-| uvicorn | ASGI server |
-| yt-dlp | YouTube metadata & download |
-| python-multipart | Form parsing |
-| aiofiles | Async file I/O |
-| requests | HTTP client |
-| pydantic | Data validation |
-| numpy | DSP and signal processing |
-| scipy | Scientific computing |
-| librosa | Audio feature extraction |
-| scenedetect | Scene boundary detection |
-| opencv-python | Computer vision |
-| ffmpeg-python | FFmpeg Python API |
-| pyyaml | Configuration |
-| platformdirs | Platform-specific data dirs |
-
-### Development & Testing
-
-```bash
-# Install dev dependencies
-pip install -e ".[dev,stt]"
-
-# Run the diagnostic tool
-maxclipper doctor
-
-# Run tests
-python -m pytest tests/ -v
-
-# Update yt-dlp and MaxClipper
-maxclipper update
-```
-
-## 🤝 Contributing
-
-We love contributions! Please see the [CONTRIBUTING.md](CONTRIBUTING.md) file for detailed guidelines, but the short version:
-
-1. **Fork** the repository and **create a branch** from `main`
-2. **Make targeted edits** — never rewrite a whole file unless it is under 80 lines or the edit tool failed twice
-3. **Run the tests**: `python -m pytest tests/ -v` — all must pass
-4. **Commit** with a clear message: `fix(scope): description` or `feat(scope): new feature`
-5. **Open a pull request**. Describe what you changed and why.
-
-**Development Ground Rules:**
+### Development Ground Rules
 
 - No LLM or paid API in clip selection — selection must use deterministic algorithms
 - No reverse-engineering of third-party software
 - No fake numbers, no "AI" wording for the algorithms
 - No decompiling or copying any other product
 
-## 📜 License
+### What's New in v16.0.0
 
-This project is licensed under the **MIT License** — see the [LICENSE](LICENSE) file for details.
+- ✅ **MIT License** cleaned — Rockstar/GTA disclaimers removed, copyright under Muhammad Ahmed (4hmed1)
+- ✅ **README.md** rewritten from scratch with viral open-source formatting
+- ✅ **pyproject.toml** version upgraded to 16.0.0
+- ✅ **requirements.txt** cleaned and aligned with pyproject.toml
+- ✅ **.gitstream** optimized to exclude venv/, __pycache__/, .env, outputs/
+- ✅ **CONTRIBUTING.md** updated with clear fork/branch/test/PR workflow
+- ✅ **CHANGELOG.md** created with v16.0.0 release notes
+- ✅ All branding normalized to "MaxClipper" (single name, no ClipForge references)
+
+## MIT License
 
 Copyright (c) 2026 Muhammad Ahmed (4hmed1)
 
----
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
 
-*Max Clipper is an unofficial, independent tool. It is not affiliated with or endorsed by YouTube, Rockstar Games, Take-Two Interactive, or any other company. Users must have the rights to the videos they process and must follow platform terms of service.*
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

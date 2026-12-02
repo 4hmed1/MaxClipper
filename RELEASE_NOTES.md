@@ -87,7 +87,9 @@ Each clip verified with `ffprobe`:
 
 ## 🛡️ Legal
 
-> ⚠️ **Disclaimer**: Max Clipper is an independent, unofficial tool. It is not affiliated with or endorsed by Rockstar Games, Take-Two Interactive, or any other company. All game names and trademarks are property of their respective owners. Users must have the rights to the videos they process and follow platform terms of service.
+This project is licensed under the MIT License. See the `LICENSE` file for details.
+
+Users must have the rights to the videos they process and follow platform terms of service.
 
 ## 📄 License
 

@@ -96,7 +96,7 @@ Chain: `highpass=f=80`, optional light `afftdn=nr=10:nf=-40` for noisy sources, 
 
 ## 8. VERIFICATION HARNESS: `make premium-eval` (automatic gates + owner rubric)
 
-Run on THREE source segments each time: (a) gameplay with a facecam (like the owner's GTA 6 stream clips), (b) gameplay without a facecam, (c) a talking head. For each, render BEFORE (current code, saved as the baseline) and AFTER (all tiers). Save to /audit/premium/<segment>/: contact sheet (12 evenly spaced frames, 6x2 tile), a caption-zone strip, the .ass, ffprobe JSON, loudness report, and a side-by-side before/after frame at 5 timestamps.
+Run on THREE source segments each time: (a) gameplay with a facecam, (b) gameplay without a facecam, (c) a talking head. For each, render BEFORE (current code, saved as the baseline) and AFTER (all tiers). Save to /audit/premium/<segment>/: contact sheet (12 evenly spaced frames, 6x2 tile), a caption-zone strip, the .ass, ffprobe JSON, loudness report, and a side-by-side before/after frame at 5 timestamps.
 
 **Automatic gates (all must pass for Balanced; Premium must also meet the higher bitrate):**
 - Foreground coverage: footage pixels cover >= 70% of the frame area (CINEMATIC/FACE-FOLLOW) or the two regions cover >= 92% (STREAM SPLIT); no region of blurred filler taller than 14% of the frame in any mode except CLASSIC fallback (which must be flagged as a fallback).

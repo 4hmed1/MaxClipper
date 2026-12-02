@@ -1,20 +1,31 @@
-# Contributing to Max Clipper
+# Contributing to MaxClipper v16.0.0
 
-First, thank you for considering contributing! This document explains how to
-set up the project, run the tests, and submit changes.
+We love contributions! Please follow these guidelines to fork, develop, and submit Pull Requests.
 
 ## Code of conduct
-Be respectful. This is a fan tool, not a game. Harassment, hate speech, or
+Be respectful. This is an open-source project for creators. Harassment, hate speech, or
 copyright infringement will not be tolerated.
 
 ## Development setup
 ```bash
+# 1. Fork and clone the repository
 git clone https://github.com/4hmed1/MaxClipper.git
 cd MaxClipper
+
+# 2. Create a new branch from main
+git checkout -b feature/your-feature-name
+
+# 3. Set up a virtual environment
 python3 -m venv venv
-source venv/bin/activate
+source venv/bin/activate  # On Windows: venv\Scripts\activate
+
+# 4. Install dependencies
+pip install --upgrade pip
 pip install -r requirements.txt
 pip install -e ".[dev,stt]"
+
+# 5. Verify your setup
+maxclipper doctor
 ```
 
 ## Running the tests
@@ -22,16 +33,30 @@ pip install -e ".[dev,stt]"
 python -m pytest tests/ -v
 ```
 
-All tests must pass before submitting a pull request.
+All tests must pass before submitting a pull request. If you add new features,
+add corresponding tests.
 
 ## Submitting changes
-1. Create a branch from `main`.
-2. Make targeted edits — never rewrite a whole file unless it is under 80 lines
+1. **Create a branch** from `main` for your feature or bugfix.
+2. **Make targeted edits** — never rewrite a whole file unless it is under 80 lines
    or the edit tool failed twice.
-3. Run the tests. All must pass.
-4. Commit with a clear message: `fix(scope): description` or
-   `feat(scope): new feature`.
-5. Open a pull request. Describe what you changed and why.
+3. **Run the tests**. All must pass.
+4. **Commit** with a clear, descriptive message:
+   ```bash
+   git commit -m "feat(core): add new viral hook trigger pattern"
+   # or
+   git commit -m "fix(transcriber): handle short audio edge case"
+   # or
+   git commit -m "doc(readme): update Quick Start Ubuntu commands"
+   ```
+5. **Push** your branch to your fork:
+   ```bash
+   git push origin feature/your-feature-name
+   ```
+6. **Open a Pull Request** on GitHub. In the description:
+   - Describe what you changed and why.
+   - Reference any related issues (e.g., "Fixes #42").
+   - Mention if this requires FFmpeg or specific hardware.
 
 ## What we do not do
 - No LLM or paid API in clip selection. Selection is deterministic algorithms.
@@ -39,26 +64,15 @@ All tests must pass before submitting a pull request.
 - No fake numbers, no "AI" wording for the algorithms.
 - No decompiling or copying any other product.
 
-## Contributors & Built With
+## Project Maintainers
+- **4hmed1**: Creator & Lead Developer — core pipeline, installer scripts, documentation, releases
+- **Claude Code**: AI coding assistant — bug fixes, test generation, refactoring, documentation
+- **OpenCode**: AI agent framework — execution environment, test runner, project orchestration
 
-This project was built with the assistance of AI coding agents and is maintained
-by the open-source community.
-
-- **4hmed1**: Creator & Lead Developer — conceptualization, core pipeline design,
-  installer scripts, documentation, and release management
-- **Claude Code**: AI coding assistant — contributed to bug fixes, test generation,
-  refactoring, and documentation optimization
-- **OpenCode**: AI agent framework — provided the execution environment, test
-  runner, and project orchestration
-- **ME (Max)**: Project coordination, AI agent prompt engineering, quality
-  assurance, and final release preparation
-
-## 🛠️ Built With (same as README)
-
-- **Python 3.14** — core language
+## 🛠️ Built With (v16.0.0)
+- **Python 3.10+** — core language
 - **FastAPI** — backend framework
 - **Pydantic v2** — data validation
-- **React + TypeScript + Vite + Tailwind** — frontend (bundled into Python package)
 - **FFmpeg** — video processing and subtitle rendering
 - **yt-dlp** — YouTube metadata and download
 - **NumPy/SciPy** — Digital signal processing
@@ -66,6 +80,5 @@ by the open-source community.
 - **faster-whisper** — optional offline STT (OFF by default)
 - **SQLite** — local persistence
 - **multiprocessing** — worker pool for heavy tasks
-- **uv** — fast Python package installation
-- **pytest** — testing suite (14 tests passing)
+- **pytest** — testing suite
 - **Playwright** — end-to-end UI testing

@@ -13,7 +13,7 @@ except Exception:
     APP_NAME = "Max Clipper"
     APP_ALIAS = "maxclipper"
     APP_DESCRIPTION = "Free, local-first stream clipper and vertical short maker."
-    APP_DISCLAIMER = "Not affiliated with Rockstar Games or Take-Two."
+APP_DISCLAIMER = "Max Clipper is 100% free, zero-API local software for creators."
 
 
 def _venv_bin() -> Path:

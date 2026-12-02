@@ -1,11 +1,12 @@
 # Python
 venv/
+.env
+.venv/
 __pycache__/
 *.pyc
 *.pyo
 *.pyd
 .Python
-env/
 build/
 develop-eggs/
 dist/
@@ -19,8 +20,8 @@ sdist/
 var/
 wheels/
 *.egg-info/
-.installed.cfg
 *.egg
+.installed.cfg
 
 # Output files & large video media
 outputs/downloads/*
@@ -29,9 +30,8 @@ outputs/uploads/*
 !outputs/downloads/.gitkeep
 !outputs/clips/.gitkeep
 !outputs/uploads/.gitkeep
-
-# Environment variables
-.env
+*.wav
+*.mp4
 
 # OS / Editor
 .DS_Store
@@ -39,16 +39,15 @@ Thumbs.db
 .vscode/
 .idea/
 
-outputs/
-*.wav
-*.mp4
-
-build/
-*.egg-info/
-__pycache__/
-*.pyc
-.pytest_cache/
-venv/
-outputs/
+# Logs
 logs/
 app/logs/
+
+# Virtual environments (explicit)
+.venv/
+venv/
+
+# Temporary files
+*.tmp
+*.part
+*.download
