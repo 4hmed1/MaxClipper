@@ -35,7 +35,7 @@ MaxClipper v17.0.0 exists to eliminate the barrier of expensive monthly SaaS fee
 
 ```text
 ┌─────────────────────────────────────────────────────────────────┐
-│                    INPUT: YouTube URL                          │
+│                    INPUT: YouTube URL      https://youtu.be/oic8wlR2d60                    │
 └─────────────────────┬─────────────────────────────────────────┘
                       │
                       ▼
